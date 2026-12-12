@@ -5,9 +5,9 @@
 // Bypass over all three. The Plugin Shell (plugin/) owns one, and feeds it its Settings, its audio and its Sidechain on
 // the audio thread.
 //
-// The Gate keeps its own detection stage, which it doesn't share, so Key Listen hears the key through a second
-// detection stage of plugkit's, given the same Detection Source and key filters: the Gate's detection signal, sample
-// for sample. With Gate Lookahead on, what Key Listen plays is delayed as the audio is, so it stays in time.
+// Key Listen plays the Gate's own detection signal (plugkit's GateStage::detectionSignal()), the key after the key
+// filters exactly as the Gate heard it. With Gate Lookahead on, it is delayed by the latency less how far the Gate
+// heard ahead, so it plays in time with the audio.
 //
 // The level taps: the Output Level is read with readOutputLevel(), and the level history, a LevelRecord for each
 // 16-sample run of plugkit's run grid, with readLevels() and skipLevels(), each from one reader thread (the editor's).
@@ -86,8 +86,7 @@ private:
 
     Settings current;
     plugkit::dynamics::GateStage gate;
-    plugkit::dynamics::DetectionStage key; // what Key Listen plays: the Gate's detection signal
-    plugkit::DelayLine keyDelay;           // delays it as Gate Lookahead delays the audio
+    plugkit::DelayLine keyDelay;           // delays the Gate's detection signal into time with the audio, for Key Listen
     plugkit::Smoother listenShare;         // 0 plays the audio, 1 the key
     plugkit::Smoother gain;
     std::vector<std::vector<float>> heard; // per main channel, a run of the key as Key Listen plays it

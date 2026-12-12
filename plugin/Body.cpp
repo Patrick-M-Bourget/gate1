@@ -296,143 +296,6 @@ void SegmentedSwitch::paint (juce::Graphics& g)
     g.setColour (colour::curveMain.withAlpha (0.55f));
     g.drawRoundedRectangle (thumb.reduced (0.5f), thumb.getHeight() / 2.0f, 1.0f);
 }
-// ---- ThresholdLine --------------------------------------------------------------------------------------------
-
-namespace
-{
-juce::Font pillFont() { return staple::font (size::fs2, staple::Weight::semiBold); }
-constexpr float pillHeight = 20.0f, pillLeft = 14.0f;
-
-juce::String dbText (double db)
-{
-    const auto magnitude = juce::String (std::abs (db), 1);
-    return (db < -0.05 ? juce::String::fromUTF8 ("\xe2\x88\x92") : juce::String()) + magnitude + " dB";
-}
-} // namespace
-
-ThresholdLine::ThresholdLine (PluginProcessor& p, juce::RangedAudioParameter& threshold)
-    : plugkit::ui::EditorTick::Client (static_cast<juce::Component&> (*this)),
-      processor (p),
-      parameter (threshold),
-      attachment (threshold, [this] (float) { repaint(); })
-{
-    setName ("Threshold Line");
-    setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
-    shownDb = processor.heldSettings().thresholdDb;
-}
-
-ThresholdLine::~ThresholdLine() = default;
-
-std::optional<float> ThresholdLine::position() const
-{
-    if (shownDb < -plugkit::ui::LevelGraph::scaleDb)
-        return std::nullopt;
-    return static_cast<float> (-shownDb / plugkit::ui::LevelGraph::scaleDb);
-}
-
-float ThresholdLine::lineY() const
-{
-    const auto share = position().value_or (1.0f);
-    return juce::jlimit (0.5f, static_cast<float> (getHeight()) - 0.5f, share * static_cast<float> (getHeight()));
-}
-
-juce::Rectangle<float> ThresholdLine::pillBounds() const
-{
-    const float width = static_cast<float> (staple::textWidth (pillFont(), dbText (shownDb))) + 18.0f;
-    const float y = juce::jlimit (2.0f, std::max (2.0f, static_cast<float> (getHeight()) - pillHeight - 2.0f), lineY() - pillHeight / 2.0f);
-    const juce::Rectangle<float> pill { pillLeft, y, width, pillHeight };
-    if (! clearOf.isEmpty() && pill.getBottom() > clearOf.getY() && pill.getY() < clearOf.getBottom())
-        return pill.withX (clearOf.getRight() + 8.0f);
-    return pill;
-}
-
-void ThresholdLine::tick (double)
-{
-    const double db = processor.heldSettings().thresholdDb;
-    if (! juce::exactlyEqual (db, shownDb))
-    {
-        shownDb = db;
-        repaint();
-    }
-}
-
-void ThresholdLine::paint (juce::Graphics& g)
-{
-    if (! position())
-        return;
-    const bool lit = hovered || dragging;
-    const float y = lineY();
-    // The line, from the pill to the right edge, brighter while it is hovered or dragged.
-    const auto pill = pillBounds();
-    g.setColour (colour::curveMain.withMultipliedAlpha (lit ? 0.95f : 0.7f));
-    g.fillRect (juce::Rectangle<float> (pill.getRight(), y - (lit ? 1.0f : 0.5f), static_cast<float> (getWidth()) - pill.getRight(), lit ? 2.0f : 1.0f));
-    // The pill: amber with dark text while held, otherwise dark with amber text and an amber edge.
-    g.setColour (lit ? colour::curveMain : colour::menu.withAlpha (0.92f));
-    g.fillRoundedRectangle (pill, pill.getHeight() / 2.0f);
-    g.setColour (colour::curveMain.withAlpha (lit ? 1.0f : 0.6f));
-    g.drawRoundedRectangle (pill.reduced (0.5f), pill.getHeight() / 2.0f, 1.0f);
-    g.setColour (lit ? colour::menu : colour::curveMain);
-    g.setFont (pillFont());
-    g.drawText (dbText (shownDb), pill, juce::Justification::centred, false);
-    // Its handle, over the Depth handle's drop, as comp1's display draws its handles.
-    staple::handles::paint (g, { static_cast<float> (getWidth()) - DepthLine::handleInset, y },
-                            { DepthLine::handleRadius, dragging, hovered, 1.0f });
-}
-
-bool ThresholdLine::hitTest (int x, int y)
-{
-    if (! position())
-        return false;
-    return std::abs (static_cast<float> (y) - lineY()) <= grabDistance || pillBounds().contains (static_cast<float> (x), static_cast<float> (y));
-}
-
-void ThresholdLine::mouseEnter (const juce::MouseEvent&)
-{
-    hovered = true;
-    repaint();
-}
-
-void ThresholdLine::mouseExit (const juce::MouseEvent&)
-{
-    hovered = false;
-    repaint();
-}
-
-void ThresholdLine::mouseDown (const juce::MouseEvent&)
-{
-    dragging = true;
-    dragStartDb = parameter.convertFrom0to1 (parameter.getValue());
-    attachment.beginGesture();
-    repaint();
-}
-
-void ThresholdLine::mouseDrag (const juce::MouseEvent& e)
-{
-    const float dbPerPixel = static_cast<float> (plugkit::ui::LevelGraph::scaleDb) / static_cast<float> (std::max (1, getHeight()));
-    const float scale = e.mods.isShiftDown() ? 0.25f : 1.0f;
-    const auto range = parameter.getNormalisableRange();
-    const float db = juce::jlimit (range.start, range.end, dragStartDb - static_cast<float> (e.getDistanceFromDragStartY()) * dbPerPixel * scale);
-    attachment.setValueAsPartOfGesture (db);
-    shownDb = db;
-    repaint();
-}
-
-void ThresholdLine::mouseUp (const juce::MouseEvent&)
-{
-    dragging = false;
-    attachment.endGesture();
-    repaint();
-}
-
-void ThresholdLine::mouseDoubleClick (const juce::MouseEvent&)
-{
-    attachment.setValueAsCompleteGesture (parameter.convertFrom0to1 (parameter.getDefaultValue()));
-}
-
-std::unique_ptr<juce::AccessibilityHandler> ThresholdLine::createAccessibilityHandler()
-{
-    return createIgnoredAccessibilityHandler (*this);
-}
 // ---- ControlSlab ----------------------------------------------------------------------------------------------
 
 namespace
@@ -508,165 +371,6 @@ void ControlSlab::paint (juce::Graphics& g)
     for (const auto& d : dividers)
         g.fillRect (d);
 }
-// ---- DepthLine ------------------------------------------------------------------------------------------------
-
-namespace
-{
-constexpr double scaleDb = plugkit::ui::LevelGraph::scaleDb;
-} // namespace
-
-DepthLine::DepthLine (PluginProcessor& p, juce::RangedAudioParameter& range)
-    : plugkit::ui::EditorTick::Client (static_cast<juce::Component&> (*this)),
-      processor (p),
-      parameter (range),
-      attachment (range, [this] (float) { repaint(); })
-{
-    setName ("Depth Line");
-    setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
-    const auto settings = processor.heldSettings();
-    thresholdDb = settings.thresholdDb;
-    rangeDb = settings.rangeDb;
-}
-
-DepthLine::~DepthLine() = default;
-
-float DepthLine::yOf (double db) const
-{
-    return static_cast<float> (-db / scaleDb) * static_cast<float> (getHeight());
-}
-
-float DepthLine::floorY() const
-{
-    const float lowest = std::max (0.5f, static_cast<float> (getHeight()) - lowestFromBottom);
-    return juce::jlimit (0.5f, lowest, yOf (thresholdDb - rangeDb));
-}
-
-std::optional<juce::Point<float>> DepthLine::handleCentre() const
-{
-    if (thresholdDb < -scaleDb)
-        return std::nullopt;
-    return juce::Point<float> { static_cast<float> (getWidth()) - handleInset, floorY() };
-}
-
-juce::Rectangle<float> DepthLine::labelBounds() const
-{
-    const auto centre = handleCentre().value_or (juce::Point<float> {});
-    const float labelWidth = 92.0f;
-    const float y = juce::jlimit (0.0f, std::max (0.0f, static_cast<float> (getHeight()) - 16.0f), centre.y - 8.0f);
-    return { centre.x - handleRadius - 8.0f - labelWidth, y, labelWidth, 16.0f };
-}
-
-void DepthLine::tick (double)
-{
-    const auto settings = processor.heldSettings();
-    if (! juce::exactlyEqual (settings.thresholdDb, thresholdDb) || ! juce::exactlyEqual (settings.rangeDb, rangeDb))
-    {
-        thresholdDb = settings.thresholdDb;
-        rangeDb = settings.rangeDb;
-        repaint();
-    }
-}
-
-void DepthLine::paint (juce::Graphics& g)
-{
-    const auto centre = handleCentre();
-    if (! centre)
-        return;
-    const bool lit = hovered || dragging;
-    const float top = juce::jlimit (0.5f, static_cast<float> (getHeight()) - 0.5f, yOf (thresholdDb));
-    const float bottom = centre->y;
-    const float width = static_cast<float> (getWidth());
-
-    // The drop: how far down the gaps go, shaded faintly across the graph and more strongly by the handle.
-    if (bottom > top)
-    {
-        g.setColour (colour::dynRange.withAlpha (lit ? 0.10f : 0.06f));
-        g.fillRect (juce::Rectangle<float> (0.0f, top, width, bottom - top));
-        g.setColour (colour::dynRange.withAlpha (lit ? 0.32f : 0.22f));
-        g.fillRect (juce::Rectangle<float> (centre->x - 10.0f, top, 20.0f, bottom - top));
-        // The bracket from the Gate Threshold line down to the floor.
-        g.setColour (colour::dynRange.withAlpha (0.9f));
-        g.fillRect (juce::Rectangle<float> (centre->x - 0.75f, top, 1.5f, bottom - top));
-    }
-
-    // The floor the gaps land on, dashed.
-    const float dashes[] = { 5.0f, 4.0f };
-    juce::Path floor;
-    floor.startNewSubPath (0.0f, bottom);
-    floor.lineTo (width, bottom);
-    juce::Path dashed;
-    juce::PathStrokeType (1.0f).createDashedStroke (dashed, floor, dashes, 2);
-    g.setColour (colour::dynRange.withAlpha (lit ? 0.85f : 0.55f));
-    g.fillPath (dashed);
-
-    // Its label, left of the handle.
-    g.setFont (staple::labelFont().withExtraKerningFactor (size::capsTracking));
-    g.setColour (lit ? colour::text1 : colour::text3);
-    g.drawText ("DEPTH " + readoutText (ids::rangeId, rangeDb), labelBounds(), juce::Justification::centredRight, false);
-
-    staple::handles::paint (g, *centre, { handleRadius, dragging, hovered, 1.0f });
-    if (dragging)
-        staple::handles::paintReadout (g, *centre, handleRadius, width, "Depth", readoutText (ids::rangeId, rangeDb));
-}
-
-bool DepthLine::hitTest (int x, int y)
-{
-    const auto centre = handleCentre();
-    if (! centre)
-        return false;
-    const juce::Point<float> p { static_cast<float> (x), static_cast<float> (y) };
-    return p.getDistanceFrom (*centre) <= hitRadius || labelBounds().contains (p);
-}
-
-void DepthLine::mouseEnter (const juce::MouseEvent&)
-{
-    hovered = true;
-    repaint();
-}
-
-void DepthLine::mouseExit (const juce::MouseEvent&)
-{
-    hovered = false;
-    repaint();
-}
-
-void DepthLine::mouseDown (const juce::MouseEvent&)
-{
-    dragging = true;
-    dragStartDb = parameter.convertFrom0to1 (parameter.getValue());
-    attachment.beginGesture();
-    repaint();
-}
-
-void DepthLine::mouseDrag (const juce::MouseEvent& e)
-{
-    // Down is deeper, on the graph's own dB scale.
-    const float dbPerPixel = static_cast<float> (scaleDb) / static_cast<float> (std::max (1, getHeight()));
-    const float scale = e.mods.isShiftDown() ? 0.25f : 1.0f;
-    const auto range = parameter.getNormalisableRange();
-    const float db = juce::jlimit (range.start, range.end, dragStartDb + static_cast<float> (e.getDistanceFromDragStartY()) * dbPerPixel * scale);
-    attachment.setValueAsPartOfGesture (db);
-    rangeDb = db;
-    repaint();
-}
-
-void DepthLine::mouseUp (const juce::MouseEvent&)
-{
-    dragging = false;
-    attachment.endGesture();
-    repaint();
-}
-
-void DepthLine::mouseDoubleClick (const juce::MouseEvent&)
-{
-    attachment.setValueAsCompleteGesture (parameter.convertFrom0to1 (parameter.getDefaultValue()));
-}
-
-std::unique_ptr<juce::AccessibilityHandler> DepthLine::createAccessibilityHandler()
-{
-    return createIgnoredAccessibilityHandler (*this);
-}
-
 // ---- TimingInset ----------------------------------------------------------------------------------------------
 
 namespace
@@ -936,10 +640,10 @@ Body::Body (PluginProcessor& p)
       processor (p),
       history (*this, p),
       graph (history, &LevelRecord::inputDb, &LevelRecord::outputDb, &LevelRecord::gainReductionDb, p, p.globalBypassValue()),
-      depth (p, parameter (ids::rangeId)),
-      threshold (p, parameter (ids::thresholdId)),
+      depth (parameter (ids::rangeId), parameter (ids::thresholdId)),
+      threshold (parameter (ids::thresholdId)),
       timing (p),
-      reduction (history, &LevelRecord::gainReductionDb, "Gate Gain Reduction"),
+      reduction (history, &LevelRecord::gainReductionDb, "Gate Gain Reduction", parameterRanges::range.high),
       output (p),
       gateMode (parameter (ids::gateModeId)),
       detectionSource (parameter (ids::detectionSourceId)),
@@ -963,6 +667,12 @@ Body::Body (PluginProcessor& p)
                                 static_cast<juce::Component*> (&depthHero), static_cast<juce::Component*> (&characterHero),
                                 static_cast<juce::Component*> (&expand) })
         addAndMakeVisible (*c);
+    // The lines on the graph are the knobs' controls again, so a screen reader and Tab skip them, as they always have.
+    for (plugkit::ui::KeyboardSlider* line : { static_cast<plugkit::ui::KeyboardSlider*> (&threshold), static_cast<plugkit::ui::KeyboardSlider*> (&depth) })
+    {
+        line->setAccessible (false);
+        line->setWantsKeyboardFocus (false);
+    }
 
     // The main row's knobs carry their parameters' names, as the advanced row's do, so a screen reader and a test find
     // them by it.
@@ -1219,6 +929,8 @@ void Body::resized()
     gateMode.setBounds (top.getX() + 14, top.getY() + 10, gateMode.idealWidth(), SegmentedSwitch::height);
     timing.setBounds (top.getX() + 14, gateMode.getBottom() + 10, TimingInset::width, TimingInset::height);
     threshold.keepPillClearOf (threshold.getLocalArea (this, timing.getBounds()).toFloat());
+    // The Depth floor stays clear of the graph's faded lower edge and the slab's bell.
+    depth.keepFloorAbove (depthFloorFromBottom);
 
     auto content = slabBounds.withTrimmedTop (ControlSlab::bell + ControlSlab::paddingTop)
                        .withTrimmedBottom (ControlSlab::paddingBottom)

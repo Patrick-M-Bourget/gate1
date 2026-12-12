@@ -24,7 +24,6 @@ void Engine::prepare (double sampleRate, int, int numChannels)
 {
     numChannels = std::clamp (numChannels, 1, maxChannels);
     gate.prepare (sampleRate, numChannels, plugkit::dynamics::GateSettings {}.levelHoldMs, lookaheadBudgetMs);
-    key.prepare (sampleRate, numChannels, plugkit::runSamples);
     keyDelay.prepare (numChannels, gate1::latencySamples (true, sampleRate));
     heard.assign (static_cast<std::size_t> (numChannels), std::vector<float> (static_cast<std::size_t> (plugkit::runSamples)));
     heardPointers.assign (static_cast<std::size_t> (numChannels), nullptr);
@@ -82,8 +81,6 @@ void Engine::apply (bool snap)
 {
     const auto eq = keyFilters();
     gate.setSettings (gateSettings(), current.detectionSource, eq, snap);
-    key.setSource (current.detectionSource);
-    key.setDetectionEq (eq, snap);
     plugkit::dynamics::glideTo (listenShare, current.keyListen && ! current.globalBypass ? 1.0 : 0.0, snap);
     plugkit::dynamics::glideTo (gain, targetGain(), snap);
 }
@@ -144,9 +141,12 @@ void Engine::processPiece (AudioBlock main, const ConstAudioBlock* sidechain)
     for (int ch = 0; ch < main.numChannels; ++ch)
         inputPeak = std::max (inputPeak, peakOf (main.channels[ch], main.numSamples));
 
-    // The key, as the Gate hears it, from the input before the Gate changes it: each main channel plays the detection
-    // channel it follows, a mono key on both, and a stereo key on a mono track as the average of its two.
-    const auto keySignal = key.process ({ main.channels, main.numChannels, main.numSamples }, sidechain);
+    gate.process (main, sidechain, [this] (double g) { smallestGain = std::min (smallestGain, g); });
+
+    // The key, as the Gate heard it, from the input before it changed it: each main channel plays the detection channel
+    // it follows, a mono key on both, and a stereo key on a mono track as the average of its two. The Gate's detection
+    // signal ran ahead of the audio by its Gate Lookahead; delayed by the rest of the latency, it plays in time.
+    const auto& keySignal = gate.detectionSignal();
     for (int ch = 0; ch < main.numChannels; ++ch)
         for (int i = 0; i < main.numSamples; ++i)
             heardPointers[static_cast<std::size_t> (ch)][i] =
@@ -154,9 +154,8 @@ void Engine::processPiece (AudioBlock main, const ConstAudioBlock* sidechain)
                 : main.numChannels == 1      ? 0.5f * (keySignal.channels[0][i] + keySignal.channels[1][i])
                                              : keySignal.channels[ch][i];
     const AudioBlock heardPiece { heardPointers.data(), main.numChannels, main.numSamples };
-    keyDelay.process ({ heardPiece.channels, heardPiece.numChannels, heardPiece.numSamples }, heardPiece, gate.latencySamples());
-
-    gate.process (main, sidechain, [this] (double g) { smallestGain = std::min (smallestGain, g); });
+    keyDelay.process ({ heardPiece.channels, heardPiece.numChannels, heardPiece.numSamples }, heardPiece,
+                      gate.latencySamples() - gate.detectionLeadSamples());
 
     // Key Listen fades the output to the key and back; let go and settled, the audio plays bit for bit.
     plugkit::crossfade (listenShare, main, { heardPiece.channels, heardPiece.numChannels, heardPiece.numSamples });
