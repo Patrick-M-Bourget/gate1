@@ -45,9 +45,8 @@ void Footer::resized()
 }
 
 PluginEditor::PluginEditor (PluginProcessor& p)
-    : EditorShell (p, p.session(), { "gate1", parameters::globalBypassId }), footerComponent (p)
+    : EditorShell (p, p.session(), { "gate1", parameters::globalBypassId }), bodyComponent (p), footerComponent (p)
 {
-    bodyComponent.setName ("Body");
     content().addAndMakeVisible (bodyComponent);
     bodyComponent.setExplicitFocusOrder (firstFocusOrder);
     footerComponent.uiScaleMenu().onPicked = [this] (int) { applyUiScale(); };

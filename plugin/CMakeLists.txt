@@ -23,6 +23,7 @@ juce_add_plugin(gate1
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
 target_sources(gate1 PRIVATE
+    Body.cpp
     Parameters.cpp
     PluginEditor.cpp
     PluginProcessor.cpp)

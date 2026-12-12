@@ -12,3 +12,5 @@ gate1's own terms. The terms it shares with every plugin on plugkit (Engine, Plu
 - **Gate Lookahead**: plugkit's, with a 10 ms budget at every sample rate. On, gate1 reports those 10 ms as its latency whatever the Gate Lookahead knob says, so moving the knob never changes the latency; off, it reports none.
 - **Key filters**: gate1's Detection EQ, cut down to its High-pass and Low-pass at 12 dB/oct, each with its own on/off. They shape what the Gate hears on Internal or External, never the sound.
 - **Key Listen**: gate1's Detection Audition: plays what the Gate hears, after the Key filters, in place of the output. It is not a host parameter and is not saved in a session or Preset, so it is always off when a session opens.
+- **Expanded View**: the second row of controls (Gate Knee, Hysteresis, Gate Lookahead), shown by the button at the right of the main row. It is how this editor is shown, not part of a Preset or the saved state; a newly opened editor of the same plugin instance shows it as it was left.
+- **Gate Threshold line**: the line across the Level and Gain Reduction Graph at Gate Threshold, on the graph's 60 dB scale; below -60 dB it is not drawn.

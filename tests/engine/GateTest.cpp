@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <numbers>
 #include <vector>
 
@@ -57,11 +58,12 @@ void play (gate1::Engine& engine, Channels& main, const Channels& sidechain = {}
     }
 }
 
-gate1::Engine prepared (const gate1::Settings& settings, int channels = 2)
+// An Engine is not movable (its taps hold atomics), so it is handed over held.
+std::unique_ptr<gate1::Engine> prepared (const gate1::Settings& settings, int channels = 2)
 {
-    gate1::Engine engine;
-    engine.setSettings (settings);
-    engine.prepare (sampleRate, blockSize, channels);
+    auto engine = std::make_unique<gate1::Engine>();
+    engine->setSettings (settings);
+    engine->prepare (sampleRate, blockSize, channels);
     return engine;
 }
 
@@ -72,7 +74,8 @@ constexpr int second = static_cast<int> (sampleRate);
 
 TEST_CASE ("Open, the Gate passes the audio bit for bit")
 {
-    auto engine = prepared ({});
+    auto engineHeld = prepared ({});
+    auto& engine = *engineHeld;
     const auto input = sine (2, second, 0.5);
     auto output = input;
     play (engine, output);
@@ -81,7 +84,8 @@ TEST_CASE ("Open, the Gate passes the audio bit for bit")
 
 TEST_CASE ("Settled off by Global Bypass, a quiet input passes bit for bit")
 {
-    auto engine = prepared ({ .globalBypass = true });
+    auto engineHeld = prepared ({ .globalBypass = true });
+    auto& engine = *engineHeld;
     const auto input = sine (2, second, 0.001);
     auto output = input;
     play (engine, output);
@@ -91,7 +95,8 @@ TEST_CASE ("Settled off by Global Bypass, a quiet input passes bit for bit")
 TEST_CASE ("Closed, the hard gate lowers a quiet input by Gate Range")
 {
     // -60 dB under a -40 dB Gate Threshold: closed once Gate Hold and Gate Release have run out.
-    auto engine = prepared ({ .rangeDb = 40.0 });
+    auto engineHeld = prepared ({ .rangeDb = 40.0 });
+    auto& engine = *engineHeld;
     auto output = constant (2, second, 0.001f);
     play (engine, output);
     CHECK_THAT (output[0].back(), WithinRel (0.001f * 0.01f, 1.0e-3f));
@@ -101,7 +106,8 @@ TEST_CASE ("Closed, the hard gate lowers a quiet input by Gate Range")
 TEST_CASE ("Gate Ratio makes it an expander: 2:1 takes off a dB for each dB under Gate Threshold")
 {
     // 20 dB under: 20 dB off at 2:1, well inside a 90 dB Gate Range.
-    auto engine = prepared ({ .rangeDb = 90.0, .ratio = 2.0 });
+    auto engineHeld = prepared ({ .rangeDb = 90.0, .ratio = 2.0 });
+    auto& engine = *engineHeld;
     auto output = constant (2, second, 0.001f);
     play (engine, output);
     CHECK_THAT (output[0].back(), WithinRel (0.001f * 0.1f, 1.0e-3f));
@@ -109,7 +115,8 @@ TEST_CASE ("Gate Ratio makes it an expander: 2:1 takes off a dB for each dB unde
 
 TEST_CASE ("Duck lowers the audio by Gate Range while the key is loud")
 {
-    auto engine = prepared ({ .gateMode = GateMode::Duck, .rangeDb = 10.0 });
+    auto engineHeld = prepared ({ .gateMode = GateMode::Duck, .rangeDb = 10.0 });
+    auto& engine = *engineHeld;
     auto output = constant (2, second, 0.5f);
     play (engine, output);
     CHECK_THAT (output[0].back(), WithinRel (0.5f * static_cast<float> (std::pow (10.0, -0.5)), 1.0e-3f));
@@ -119,7 +126,8 @@ TEST_CASE ("In Duck with no key, the audio passes bit for bit")
 {
     SECTION ("a quiet key")
     {
-        auto engine = prepared ({ .gateMode = GateMode::Duck });
+        auto engineHeld = prepared ({ .gateMode = GateMode::Duck });
+        auto& engine = *engineHeld;
         const auto input = sine (2, second, 0.001);
         auto output = input;
         play (engine, output);
@@ -127,7 +135,8 @@ TEST_CASE ("In Duck with no key, the audio passes bit for bit")
     }
     SECTION ("External, with no Sidechain connected")
     {
-        auto engine = prepared ({ .gateMode = GateMode::Duck, .detectionSource = DetectionSource::External });
+        auto engineHeld = prepared ({ .gateMode = GateMode::Duck, .detectionSource = DetectionSource::External });
+        auto& engine = *engineHeld;
         const auto input = sine (2, second, 0.5);
         auto output = input;
         play (engine, output);
@@ -137,7 +146,8 @@ TEST_CASE ("In Duck with no key, the audio passes bit for bit")
 
 TEST_CASE ("External with no Sidechain connected, the Gate stays open")
 {
-    auto engine = prepared ({ .detectionSource = DetectionSource::External });
+    auto engineHeld = prepared ({ .detectionSource = DetectionSource::External });
+    auto& engine = *engineHeld;
     const auto input = sine (2, second, 0.001);
     auto output = input;
     play (engine, output);
@@ -149,7 +159,8 @@ TEST_CASE ("A loud Sidechain keeps the Gate open on a quiet track, whatever its 
     const gate1::Settings external { .detectionSource = DetectionSource::External };
     SECTION ("a mono Sidechain under a stereo track")
     {
-        auto engine = prepared (external, 2);
+        auto engineHeld = prepared (external, 2);
+        auto& engine = *engineHeld;
         const auto input = sine (2, second, 0.001);
         auto output = input;
         play (engine, output, sine (1, second, 0.5, 100.0));
@@ -157,7 +168,8 @@ TEST_CASE ("A loud Sidechain keeps the Gate open on a quiet track, whatever its 
     }
     SECTION ("a stereo Sidechain under a mono track")
     {
-        auto engine = prepared (external, 1);
+        auto engineHeld = prepared (external, 1);
+        auto& engine = *engineHeld;
         const auto input = sine (1, second, 0.001);
         auto output = input;
         play (engine, output, sine (2, second, 0.5, 100.0));
@@ -165,7 +177,8 @@ TEST_CASE ("A loud Sidechain keeps the Gate open on a quiet track, whatever its 
     }
     SECTION ("and a quiet one closes it")
     {
-        auto engine = prepared (external, 2);
+        auto engineHeld = prepared (external, 2);
+        auto& engine = *engineHeld;
         auto output = constant (2, second, 0.5f);
         play (engine, output, sine (1, second, 0.0001));
         CHECK_THAT (output[0].back(), WithinRel (0.5f * 0.01f, 1.0e-3f));
@@ -188,7 +201,8 @@ TEST_CASE ("The latency is none with Gate Lookahead off and the 10 ms budget wit
 
 TEST_CASE ("With Gate Lookahead on, the open Gate delays the audio by the budget, bit for bit")
 {
-    auto engine = prepared ({ .lookaheadOn = true });
+    auto engineHeld = prepared ({ .lookaheadOn = true });
+    auto& engine = *engineHeld;
     const auto input = sine (2, second, 0.5);
     auto output = input;
     play (engine, output);
@@ -202,7 +216,8 @@ TEST_CASE ("Gate Lookahead lets the Gate open before a hit, so its first edge co
     // A second of silence closes the Gate, then a hit at half scale. Gate Attack, at 0.1 ms, opens it well within the
     // 2 ms Gate Lookahead.
     const auto hitOutput = [] (bool lookahead) {
-        auto engine = prepared ({ .attackMs = 0.1, .lookaheadOn = lookahead, .lookaheadMs = 2.0 });
+        auto engineHeld = prepared ({ .attackMs = 0.1, .lookaheadOn = lookahead, .lookaheadMs = 2.0 });
+        auto& engine = *engineHeld;
         auto audio = constant (2, 2 * second, 0.0f);
         for (auto& channel : audio)
             std::fill (channel.begin() + second, channel.end(), 0.5f);
@@ -217,7 +232,8 @@ TEST_CASE ("Switching Gate Lookahead makes no click")
 {
     // A 100 Hz sine, open, with Gate Lookahead switched on part-way and off again: no sample jumps further than the
     // sine itself moves in a sample, with room for the crossfade between its delayed and undelayed copies.
-    auto engine = prepared ({});
+    auto engineHeld = prepared ({});
+    auto& engine = *engineHeld;
     auto audio = sine (1, 3 * second, 0.5, 100.0);
     std::vector<float*> pointers { audio[0].data() };
     for (int start = 0, block = 0; start < 3 * second; start += blockSize, ++block)
@@ -236,7 +252,8 @@ TEST_CASE ("Switching Gate Lookahead makes no click")
 TEST_CASE ("Key Listen plays the key in place of the audio, and lets go bit for bit")
 {
     const auto key = sine (1, second, 0.25, 300.0);
-    auto engine = prepared ({ .detectionSource = DetectionSource::External, .keyListen = true });
+    auto engineHeld = prepared ({ .detectionSource = DetectionSource::External, .keyListen = true });
+    auto& engine = *engineHeld;
     auto output = sine (2, second, 0.5);
     play (engine, output, key);
     // A mono key plays on both channels.
@@ -257,7 +274,8 @@ TEST_CASE ("The key filters shape what the Gate hears, and leave the audio alone
     const auto key = sine (1, second, 0.1, 50.0);
     SECTION ("unfiltered, open")
     {
-        auto engine = prepared ({ .detectionSource = DetectionSource::External });
+        auto engineHeld = prepared ({ .detectionSource = DetectionSource::External });
+        auto& engine = *engineHeld;
         const auto input = sine (2, second, 0.001);
         auto output = input;
         play (engine, output, key);
@@ -265,7 +283,8 @@ TEST_CASE ("The key filters shape what the Gate hears, and leave the audio alone
     }
     SECTION ("high-passed, closed")
     {
-        auto engine = prepared ({ .detectionSource = DetectionSource::External, .keyHighPassOn = true, .keyHighPassHz = 1000.0 });
+        auto engineHeld = prepared ({ .detectionSource = DetectionSource::External, .keyHighPassOn = true, .keyHighPassHz = 1000.0 });
+        auto& engine = *engineHeld;
         auto output = constant (2, second, 0.001f);
         play (engine, output, key);
         CHECK_THAT (output[0].back(), WithinRel (0.001f * 0.01f, 1.0e-3f));
@@ -280,9 +299,11 @@ TEST_CASE ("The Engine plays the same however the host cuts its blocks")
         for (size_t i = 0; i < channel.size(); ++i)
             channel[i] *= static_cast<float> (0.5 + 0.5 * std::sin (2.0 * std::numbers::pi * 3.0 * static_cast<double> (i) / sampleRate));
     auto cut = whole;
-    auto a = prepared (settings);
+    auto aHeld = prepared (settings);
+    auto& a = *aHeld;
     play (a, whole, {}, 512);
-    auto b = prepared (settings);
+    auto bHeld = prepared (settings);
+    auto& b = *bHeld;
     play (b, cut, {}, 37);
     CHECK (whole == cut);
 }
