@@ -22,6 +22,7 @@
 #include "PluginProcessor.h"
 #include "plugkit/ui/EditorTick.h"
 #include "plugkit/ui/GainReductionMeter.h"
+#include "plugkit/ui/ThresholdLine.h"
 #include "plugkit/ui/LevelGraph.h"
 #include "plugkit/ui/LevelHistory.h"
 #include "plugkit/ui/MeterLabel.h"
@@ -139,50 +140,6 @@ private:
     int choice = 0;
 };
 
-// The line across the Level and Gain Reduction Graph at Gate Threshold, on the graph's dB scale (0 dB at the top,
-// LevelGraph::scaleDb down at the bottom), with a pill at its left that reads the value. Dragging the line or the pill
-// moves Gate Threshold (Shift for fine), one gesture, one undo step; a double-click sets it back to its default. Under
-// the scale it hides; the knob still reaches the rest of the range. A screen reader skips it: Gate Threshold's knob is
-// the same control. Takes the mouse only on the line and the pill, so the rest of the graph stays clickable.
-class ThresholdLine final : public juce::Component, private plugkit::ui::EditorTick::Client
-{
-public:
-    ThresholdLine (PluginProcessor& processor, juce::RangedAudioParameter& threshold);
-    ~ThresholdLine() override;
-
-    // Where the line is, as a share of the height down from the top, or nothing while it is under the scale.
-    std::optional<float> position() const;
-    // The pill that reads the value, in this component's coordinates.
-    juce::Rectangle<float> pillBounds() const;
-    // An area the pill moves right of when the line passes through it (the Timing inset), in this component's
-    // coordinates.
-    void keepPillClearOf (juce::Rectangle<float> area) { clearOf = area; }
-
-    void paint (juce::Graphics& g) override;
-    bool hitTest (int x, int y) override;
-    void mouseEnter (const juce::MouseEvent&) override;
-    void mouseExit (const juce::MouseEvent&) override;
-    void mouseDown (const juce::MouseEvent&) override;
-    void mouseDrag (const juce::MouseEvent&) override;
-    void mouseUp (const juce::MouseEvent&) override;
-    void mouseDoubleClick (const juce::MouseEvent&) override;
-
-    static constexpr float grabDistance = 5.0f;
-
-private:
-    void tick (double) override;
-    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
-    float lineY() const;
-
-    PluginProcessor& processor;
-    juce::RangedAudioParameter& parameter;
-    juce::ParameterAttachment attachment;
-    double shownDb = 0.0;
-    float dragStartDb = 0.0f;
-    juce::Rectangle<float> clearOf;
-    bool hovered = false, dragging = false;
-};
-
 // The floating slab the controls sit on (eq1's Band panel, in the amber of gate1's curve): raised, with a bell rising
 // from the centre of its top edge, an amber wash from the top centre and an amber hairline along the top, and hairlines
 // between the groups. It only paints, and lets every click through to the controls on it and the graph around it.
@@ -202,50 +159,6 @@ private:
     std::vector<juce::Rectangle<int>> dividers;
 };
 
-
-// Depth on the graph: from the Gate Threshold line, a drop as deep as Gate Range on the graph's dB scale, shaded, ending
-// in a dashed line where the gaps land and a handle that drags it up and down (Shift for fine; down is deeper), one
-// gesture, one undo step; a double-click sets it back to its default. The handle stands at handleInset from the
-// graph's right edge, under the Gate Threshold line's own handle; a deeper drop than the graph shows stops at its
-// bottom. It takes the mouse only on the handle and its label; a screen reader skips it, the Depth knob being the same
-// control.
-class DepthLine final : public juce::Component, private plugkit::ui::EditorTick::Client
-{
-public:
-    DepthLine (PluginProcessor& processor, juce::RangedAudioParameter& range);
-    ~DepthLine() override;
-
-    // The handle's centre, or nothing while Gate Threshold is under the graph's scale.
-    std::optional<juce::Point<float>> handleCentre() const;
-    // The y where the gaps land, kept inside the graph.
-    float floorY() const;
-
-    void paint (juce::Graphics& g) override;
-    bool hitTest (int x, int y) override;
-    void mouseEnter (const juce::MouseEvent&) override;
-    void mouseExit (const juce::MouseEvent&) override;
-    void mouseDown (const juce::MouseEvent&) override;
-    void mouseDrag (const juce::MouseEvent&) override;
-    void mouseUp (const juce::MouseEvent&) override;
-    void mouseDoubleClick (const juce::MouseEvent&) override;
-
-    static constexpr float handleInset = 64.0f, handleRadius = 7.0f, hitRadius = 11.0f;
-    // How far above the graph's bottom the floor stops, so it stays clear of the graph's faded edge and the slab.
-    static constexpr float lowestFromBottom = 44.0f;
-
-private:
-    void tick (double) override;
-    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
-    float yOf (double db) const;
-    juce::Rectangle<float> labelBounds() const;
-
-    PluginProcessor& processor;
-    juce::RangedAudioParameter& parameter;
-    juce::ParameterAttachment attachment;
-    double thresholdDb = 0.0, rangeDb = 0.0;
-    float dragStartDb = 0.0f;
-    bool hovered = false, dragging = false;
-};
 
 // The Timing inset, in the graph's top-left corner under Gate Mode: the Gate opening and closing as a shape, rising
 // over its attack, held open over its hold once the sound falls under Gate Threshold, and falling over its release, in
@@ -318,8 +231,9 @@ public:
     juce::String stateText() const { return state; }
 
     plugkit::ui::LevelGraph& levelGraph() { return graph; }
-    ThresholdLine& thresholdLine() { return threshold; }
-    DepthLine& depthLine() { return depth; }
+    // plugkit's Threshold Line and Depth Line (Depth is Gate Range), over the graph.
+    plugkit::ui::ThresholdLine& thresholdLine() { return threshold; }
+    plugkit::ui::DepthLine& depthLine() { return depth; }
     TimingInset& timingInset() { return timing; }
     ControlSlab& controlSlab() { return slab; }
     plugkit::ui::GainReductionMeter& gainReductionMeter() { return reduction; }
@@ -344,6 +258,8 @@ public:
                          captionHeight = 22, sideColumn = 168;
     // How far the graph runs down behind the slab's bell, into its own fading lower edge.
     static constexpr int graphUnderBell = 34;
+    // How far above the graph's bottom the Depth floor stops, so it stays clear of that edge and the slab.
+    static constexpr float depthFloorFromBottom = 44.0f;
 
 private:
     // Reads Character, dims what does nothing (Gate Ratio and Gate Knee in Duck, a filter or Lookahead switched
@@ -360,8 +276,8 @@ private:
     PluginProcessor& processor;
     plugkit::ui::LevelHistory<LevelRecord> history;
     plugkit::ui::LevelGraph graph;
-    DepthLine depth;
-    ThresholdLine threshold;
+    plugkit::ui::DepthLine depth;
+    plugkit::ui::ThresholdLine threshold;
     TimingInset timing;
     plugkit::ui::GainReductionMeter reduction;
     plugkit::ui::MeterLabel reductionLabel { "GR" };

@@ -349,7 +349,13 @@ TEST_CASE ("Dragging the Threshold line moves Gate Threshold, one undo step, and
     CHECK_THAT (host.value (ids::thresholdId), WithinAbs (-30.0, 0.2));
     CHECK (host.processor.session().editHistory().undoSteps() == steps + 1);
 
-    line.mouseDoubleClick (harness::mouseEvent (line, to, juce::ModifierKeys::leftButtonModifier, to));
+    // A double-click, as a host delivers it: two presses, the second with two clicks, which returns the default.
+    for (const int clicks : { 1, 2 })
+    {
+        line.mouseDown (harness::mouseEvent (line, to, juce::ModifierKeys::leftButtonModifier, to, clicks));
+        line.mouseUp (harness::mouseEvent (line, to, {}, to, clicks));
+    }
+    line.mouseDoubleClick (harness::mouseEvent (line, to, {}, to, 2));
     host.settle();
     CHECK_THAT (host.value (ids::thresholdId), WithinAbs (-40.0, 1e-3));
 }
@@ -404,9 +410,11 @@ TEST_CASE ("The Gain Reduction meter and the graph follow the Gate as it closes"
     closeFast (host);
     play (host, 0.001, 0.5); // -60 dB, under Gate Threshold: closed by Gate Range, 40 dB
     host.settleUntil ([&] { return body.gainReductionMeter().shownDb() > 20.0 && body.levelGraph().recordsTaken() > 0; });
-    // The meter's scale is 24 dB (plugkit's): deeper Gain Reduction shows it full, and reads its true value.
+    // The meter's scale runs to Gate Range's top, 90 dB, so 40 dB of Gain Reduction sits part way down, not pinned full.
+    CHECK (body.gainReductionMeter().scaleDb() == gate1::parameterRanges::range.high);
     CHECK (body.gainReductionMeter().shownDb() > 20.0);
-    CHECK_THAT (plugkit::ui::GainReductionMeter::position (body.gainReductionMeter().shownDb()), WithinAbs (1.0, 1.0e-9));
+    CHECK_THAT (body.gainReductionMeter().position (40.0), WithinAbs (40.0 / 90.0, 1.0e-9));
+    CHECK (body.gainReductionMeter().position (body.gainReductionMeter().shownDb()) < 0.5);
     REQUIRE (body.levelGraph().recordsTaken() > 0);
     const auto newest = body.levelGraph().levelsAgo (0);
     CHECK_THAT (newest.gainReductionDb, WithinAbs (40.0, 0.1));
@@ -571,7 +579,7 @@ TEST_CASE ("Dragging the Depth handle down deepens Gate Range, one undo step, an
     REQUIRE (depth.handleCentre().has_value());
     const auto from = *depth.handleCentre();
     // -40 dB Gate Threshold, 40 dB down: -80 dB, under the 60 dB scale, so it rests just above the graph's faded edge.
-    CHECK_THAT (from.y, WithinAbs (static_cast<float> (depth.getHeight()) - gate1::DepthLine::lowestFromBottom, 0.01));
+    CHECK_THAT (from.y, WithinAbs (static_cast<float> (depth.getHeight()) - gate1::Body::depthFloorFromBottom, 0.01));
     host.set (ids::rangeId, 10.0f);
     host.settleUntil ([&] { return std::abs (depth.floorY() - static_cast<float> (depth.getHeight()) * 50.0f / 60.0f) < 0.5f; });
     const auto at = *depth.handleCentre();
@@ -589,7 +597,13 @@ TEST_CASE ("Dragging the Depth handle down deepens Gate Range, one undo step, an
     CHECK_THAT (host.value (ids::rangeId), WithinAbs (15.0, 0.2));
     CHECK (host.processor.session().editHistory().undoSteps() == steps + 1);
 
-    depth.mouseDoubleClick (harness::mouseEvent (depth, to, juce::ModifierKeys::leftButtonModifier, to));
+    // A double-click, as a host delivers it: two presses, the second with two clicks, which returns the default.
+    for (const int clicks : { 1, 2 })
+    {
+        depth.mouseDown (harness::mouseEvent (depth, to, juce::ModifierKeys::leftButtonModifier, to, clicks));
+        depth.mouseUp (harness::mouseEvent (depth, to, {}, to, clicks));
+    }
+    depth.mouseDoubleClick (harness::mouseEvent (depth, to, {}, to, 2));
     host.settle();
     CHECK_THAT (host.value (ids::rangeId), WithinAbs (40.0, 1e-3));
 }

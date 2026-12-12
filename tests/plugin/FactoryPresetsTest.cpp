@@ -53,7 +53,7 @@ void moveEverything (juce::AudioProcessor& processor)
 
 } // namespace
 
-TEST_CASE ("The ten Factory Presets are bundled, named Category – Name but Default")
+TEST_CASE ("The ten Factory Presets are bundled, named 'Category - Name' with an en dash, but Default")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
     host::TemporaryProcessor processor;
