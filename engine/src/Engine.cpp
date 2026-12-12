@@ -2,6 +2,7 @@
 
 #include "plugkit/Crossfade.h"
 #include "plugkit/Glide.h"
+#include "plugkit/NonFinite.h"
 #include "plugkit/RunGrid.h"
 #include "plugkit/Units.h"
 
@@ -115,6 +116,9 @@ void Engine::process (AudioBlock main, const ConstAudioBlock* sidechain)
     assert (sidechain == nullptr || (sidechain->numChannels <= maxChannels && sidechain->numSamples == main.numSamples));
     std::array<float*, maxChannels> mainPointers {};
     std::array<const float*, maxChannels> sidechainPointers {};
+    // A NaN or infinite sample on the track plays as silence, before anything reads it: the Gate would pass it on, and
+    // the output meter and the host after it would show it. The detection stages silence the key's themselves.
+    plugkit::silenceNonFinite (main);
     for (int done = 0; done < main.numSamples;)
     {
         const int piece = std::min (main.numSamples - done, plugkit::runSamples - runPosition);

@@ -14,6 +14,7 @@ add_executable(gate1_engine_tests
     engine/LevelTapTest.cpp
     engine/OutputGainTest.cpp
     engine/RealtimeSafetyTest.cpp
+    engine/SoundnessTest.cpp
 )
 # plugkit::test_support's AllocationGuard replaces operator new and delete in this executable.
 target_link_libraries(gate1_engine_tests PRIVATE gate1::engine plugkit::dsp plugkit::test_support Catch2::Catch2WithMain)

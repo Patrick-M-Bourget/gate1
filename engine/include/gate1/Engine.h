@@ -54,7 +54,7 @@ public:
     const Settings& settings() const { return current; }
 
     // Plays main in place, listening to the Sidechain's block (or none), which holds as many samples and 1 or 2
-    // channels. Audio thread; allocates nothing.
+    // channels. A NaN or infinite sample on either plays, or is heard, as silence. Audio thread; allocates nothing.
     void process (AudioBlock main, const ConstAudioBlock* sidechain);
 
     // The delay on the audio, in samples: the Lookahead budget while Gate Lookahead is on, else 0. It follows the

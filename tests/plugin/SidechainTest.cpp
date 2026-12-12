@@ -32,6 +32,15 @@ juce::AudioProcessor::BusesLayout layoutOf (const juce::AudioChannelSet& main, c
     return layout;
 }
 
+// Plays one silent block, as the host's audio thread does.
+void playBlock (juce::AudioProcessor& processor)
+{
+    juce::AudioBuffer<float> buffer (std::max (processor.getTotalNumInputChannels(), processor.getTotalNumOutputChannels()), blockSize);
+    buffer.clear();
+    juce::MidiBuffer midi;
+    processor.processBlock (buffer, midi);
+}
+
 // Plays a second of a quiet 1 kHz sine on the main bus, with a 100 Hz sine of sidechainAmplitude on the Sidechain
 // (when it has channels), and returns the main bus's last sample over the input's.
 float lastGain (juce::AudioProcessor& processor, double sidechainAmplitude)
@@ -111,16 +120,35 @@ TEST_CASE ("The reported latency follows the Gate Lookahead switch, from the hos
     processor.prepareToPlay (sampleRate, blockSize);
     CHECK (processor.getLatencySamples() == 0);
     set (processor, gate1::parameters::lookaheadOnId, 1.0f);
+    playBlock (processor);
+    processor.reportLatency();
     CHECK (processor.getLatencySamples() == 480);
     juce::MemoryBlock withLookahead;
     processor.getStateInformation (withLookahead);
     set (processor, gate1::parameters::lookaheadOnId, 0.0f);
+    playBlock (processor);
+    processor.reportLatency();
     CHECK (processor.getLatencySamples() == 0);
 
     host::TemporaryProcessor restored;
     restored.prepareToPlay (96000.0, blockSize);
     restored.setStateInformation (withLookahead.getData(), static_cast<int> (withLookahead.getSize()));
     CHECK (restored.getLatencySamples() == 960);
+}
+
+TEST_CASE ("Gate Lookahead automated on the audio thread tells the host its latency from the message thread")
+{
+    // A host automates on its audio thread, where telling it a new latency would take its locks: the block posts the
+    // latency, and the host has it once the message thread reports it, as the timer does.
+    const juce::ScopedJuceInitialiser_GUI juce;
+    host::TemporaryProcessor processor;
+    processor.prepareToPlay (sampleRate, blockSize);
+    set (processor, gate1::parameters::lookaheadOnId, 1.0f);
+    CHECK (processor.getLatencySamples() == 0);
+    playBlock (processor);
+    CHECK (processor.getLatencySamples() == 0);
+    processor.reportLatency();
+    CHECK (processor.getLatencySamples() == 480);
 }
 
 TEST_CASE ("Key Listen is the editor's alone: no host parameter, and no saved session starts with it on")

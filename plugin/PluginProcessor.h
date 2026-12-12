@@ -4,6 +4,7 @@
 #include "Sources.h"
 #include "gate1/Engine.h"
 #include "plugkit/ui/ClipLights.h"
+#include "plugkit/ui/LatencyReporter.h"
 #include "plugkit/ui/LevelHistory.h"
 #include "plugkit/ui/OutputLevelSource.h"
 #include "plugkit/ui/Session.h"
@@ -80,6 +81,9 @@ public:
         settings.keyListen = keyListen();
         return settings;
     }
+    // Brings the latency the host has up to the Gate Lookahead switch the audio thread last played. Message thread: a
+    // timer does it every plugkit::ui::LatencyReporter::intervalMs, and a test calls it as the timer would.
+    void reportLatency() { latency.report(); }
 
     // Key Listen: plays what the Gate hears in place of the output. The editor holds it; it is no host parameter, so
     // it is in no session, Preset or A/B side, and a reloaded session never starts with it on. Any thread.
@@ -129,18 +133,11 @@ private:
     plugkit::ui::ClipLights clipLights;
     std::atomic<bool> expanded { false };
 
-    // Reports to the host the latency the Gate Lookahead switch asks for (gate1/Settings.h's latencySamples()), at the
-    // sample rate last prepared: at prepareToPlay(), whenever the switch moves (from the editor or the host), and after
-    // a state restore. Any thread may call it: setLatencySamples() is safe from any, as JUCE's wrappers pass the change
-    // to the host on the message thread.
-    void reportLatency();
+    // The latency of the Gate Lookahead switch the audio thread last played (gate1/Settings.h's latencySamples()),
+    // posted from the audio thread and given to the host on the message thread: host automation moves the switch on
+    // the audio thread, where telling the host would take its locks.
+    plugkit::ui::LatencyReporter latency { *this };
     std::atomic<double> preparedSampleRate { 0.0 };
-    struct LookaheadListener final : juce::AudioProcessorValueTreeState::Listener
-    {
-        explicit LookaheadListener (PluginProcessor& p) : processor (p) {}
-        void parameterChanged (const juce::String&, float) override { processor.reportLatency(); }
-        PluginProcessor& processor;
-    } lookaheadListener { *this };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginProcessor)
 };
