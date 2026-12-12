@@ -2,11 +2,9 @@
 
 <gate1 version="2">
   <PARAM id="gate_source" value="1.0"/>
+  <PARAM id="gate_character" value="0.8"/>
   <PARAM id="gate_mode" value="1.0"/>
   <PARAM id="detection_source" value="1.0"/>
   <PARAM id="gate_threshold" value="-35.0"/>
   <PARAM id="gate_range" value="10.0"/>
-  <PARAM id="gate_attack" value="10.0"/>
-  <PARAM id="gate_hold" value="200.0"/>
-  <PARAM id="gate_release" value="500.0"/>
 </gate1>

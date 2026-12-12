@@ -147,7 +147,7 @@ int main (int argc, char* argv[])
             }
             plugin->prepareToPlay (sampleRate, blockSize);
             if (! set (*plugin, "Output Gain", "-12") || ! set (*plugin, "Detection Source", "External")
-                || ! set (*plugin, "Gate Release", "5"))
+                || ! set (*plugin, "Gate Character", "0") || ! set (*plugin, "Gate Release Trim", "x0.25"))
                 return 1;
             // A loud key holds the Gate open; with the Sidechain off, External hears nothing and stays open too.
             check (description + ", key loud", gainDb (*plugin, 0.5, -12.0), -12.0, 0.01);

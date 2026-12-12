@@ -187,3 +187,46 @@ TEST_CASE ("Each Factory Preset sets the Gate Source its category names")
         CHECK (processor.heldSource() == expected);
     }
 }
+
+TEST_CASE ("Each Factory Preset is a point on its Gate Source's Character, at the timing it was tuned to, with no trims")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    host::TemporaryProcessor processor;
+    auto& session = processor.session();
+    const auto dash = juce::String::fromUTF8 (" \xe2\x80\x93 ");
+    // The timing each was tuned to (attack, hold, release in ms). A new gate1 (Default) starts at Drums - Snare's.
+    const std::map<juce::String, gate1::Timing> tuned {
+        { "Default", { 0.05, 40.0, 150.0 } },
+        { "Bass" + dash + "Noise", { 1.0, 60.0, 250.0 } },
+        { "Drums" + dash + "Kick", { 0.05, 30.0, 80.0 } },
+        { "Drums" + dash + "Snare", { 0.05, 40.0, 150.0 } },
+        { "Drums" + dash + "Toms", { 0.1, 80.0, 300.0 } },
+        { "Guitar" + dash + "High Gain", { 0.1, 10.0, 40.0 } },
+        { "Guitar" + dash + "Noise", { 0.5, 40.0, 150.0 } },
+        { "Mix" + dash + "Duck Under Voice", { 10.0, 200.0, 500.0 } },
+        { "Vocals" + dash + "Expander", { 2.0, 50.0, 250.0 } },
+        { "Vocals" + dash + "Spoken Voice", { 2.0, 80.0, 300.0 } },
+    };
+    int checked = 0;
+    for (const auto& preset : session.presetLibrary().factoryPresets())
+    {
+        CAPTURE (preset.name);
+        REQUIRE (tuned.count (preset.name) == 1);
+        // From somewhere else on the knob, with trims on, so the load has to move them.
+        for (const auto& [id, plain] : { std::pair { ids::characterId, 0.95f }, std::pair { ids::releaseTrimId, 0.5f } })
+        {
+            auto* p = parameter (processor, id);
+            p->setValueNotifyingHost (p->convertTo0to1 (plain));
+        }
+        REQUIRE (session.loadPreset (preset.preset, preset.name));
+        const auto& want = tuned.at (preset.name);
+        const auto settings = processor.heldSettings();
+        CHECK_THAT (settings.attackMs, WithinRel (want.attackMs, 1.0e-5));
+        CHECK_THAT (settings.holdMs, WithinRel (want.holdMs, 1.0e-5));
+        CHECK_THAT (settings.releaseMs, WithinRel (want.releaseMs, 1.0e-5));
+        for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId })
+            CHECK (juce::exactlyEqual (plainValue (*parameter (processor, id)), 0.0f));
+        ++checked;
+    }
+    CHECK (checked == 10);
+}

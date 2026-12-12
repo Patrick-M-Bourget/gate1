@@ -17,6 +17,7 @@
 #include <numbers>
 
 using Catch::Matchers::WithinAbs;
+using Catch::Matchers::WithinRel;
 using Editor = harness::OpenEditor<host::TemporaryProcessor>;
 namespace ids = gate1::parameters;
 
@@ -74,6 +75,13 @@ void click (juce::Component& target)
     target.mouseUp (harness::mouseEvent (target, at, {}, at));
 }
 
+// The quickest closing the controls give: Character at Tight, Gate Release trimmed down all the way (10 ms on Drums).
+void closeFast (Editor& host)
+{
+    host.set (ids::characterId, 0.0f);
+    host.set (ids::releaseTrimId, static_cast<float> (gate1::trimLow));
+}
+
 } // namespace
 
 TEST_CASE ("Up front: Threshold, Depth and Character on the slab, Gate Mode and the Timing inset on the graph; the rest waits in the advanced row")
@@ -99,7 +107,7 @@ TEST_CASE ("Up front: Threshold, Depth and Character on the slab, Gate Mode and 
     CHECK (body.characterControl().valueText() == "Balanced");
     // Nothing else is in view until Show advanced opens the row.
     CHECK_FALSE (body.detectionSourceSwitch().isShowing());
-    for (const auto* id : { ids::attackId, ids::holdId, ids::releaseId, ids::ratioId, ids::kneeId, ids::keyHighPassId })
+    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::kneeId, ids::keyHighPassId })
     {
         CAPTURE (id);
         CHECK_FALSE (body.knob (id).isShowing());
@@ -118,7 +126,7 @@ TEST_CASE ("In the advanced row, every other control moves its own host paramete
     auto& body = bodyOf (host);
     body.setExpanded (true);
     host.settle();
-    for (const auto* id : { ids::attackId, ids::holdId, ids::releaseId, ids::ratioId, ids::kneeId, ids::hysteresisId,
+    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::kneeId, ids::hysteresisId,
                             ids::keyHighPassId, ids::keyLowPassId, ids::lookaheadId })
     {
         CAPTURE (id);
@@ -174,7 +182,7 @@ TEST_CASE ("Show advanced opens the advanced row above the main row, and it stay
     Editor host;
     auto& body = bodyOf (host);
     CHECK_FALSE (body.isExpanded());
-    for (const auto* id : { ids::attackId, ids::holdId, ids::releaseId, ids::ratioId, ids::kneeId, ids::hysteresisId, ids::lookaheadId })
+    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::kneeId, ids::hysteresisId, ids::lookaheadId })
         CHECK_FALSE (body.knob (id).isShowing());
     CHECK_FALSE (body.lookaheadButton().isShowing());
     CHECK_FALSE (body.detectionSourceSwitch().isShowing());
@@ -187,7 +195,7 @@ TEST_CASE ("Show advanced opens the advanced row above the main row, and it stay
     CHECK (body.expandButton().getButtonText() == "Hide advanced");
     CHECK (body.detectionSourceSwitch().isShowing());
     CHECK (body.controlSlab().getBounds().contains (body.detectionSourceSwitch().getBounds()));
-    for (const auto* id : { ids::attackId, ids::holdId, ids::releaseId, ids::ratioId, ids::kneeId, ids::hysteresisId, ids::lookaheadId })
+    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::kneeId, ids::hysteresisId, ids::lookaheadId })
     {
         CAPTURE (id);
         CHECK (body.knob (id).isShowing());
@@ -304,7 +312,7 @@ TEST_CASE ("The graph's corner reads what the Gate is doing")
     Editor host;
     auto& body = bodyOf (host);
     CHECK (body.stateText() == "Open");
-    host.set (ids::releaseId, 5.0f);
+    closeFast (host);
     play (host, 0.001, 0.5); // -60 dB, under Gate Threshold
     host.settleUntil ([&] { return body.stateText() == "Closed"; });
     CHECK (body.stateText() == "Closed");
@@ -328,7 +336,7 @@ TEST_CASE ("The slab lets clicks through to its controls, and sits inside the bo
         CHECK (slab.getBounds().contains (hero->getBounds()));
     CHECK (slab.getBounds().contains (body.expandButton().getBounds()));
     // Every control on the slab is inside it.
-    for (const auto* id : { ids::thresholdId, ids::rangeId, ids::ratioId, ids::attackId, ids::holdId, ids::releaseId,
+    for (const auto* id : { ids::thresholdId, ids::rangeId, ids::ratioId, ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId,
                             ids::keyHighPassId, ids::keyLowPassId })
     {
         CAPTURE (id);
@@ -338,7 +346,7 @@ TEST_CASE ("The slab lets clicks through to its controls, and sits inside the bo
                                 static_cast<juce::Component*> (&body.keyListenButton()), static_cast<juce::Component*> (&body.lookaheadButton()),
                                 static_cast<juce::Component*> (&body.detectionSourceSwitch()) })
         CHECK (slab.getBounds().contains (c->getBounds()));
-    const auto centre = body.getLocalArea (&body.knob (ids::attackId), body.knob (ids::attackId).getLocalBounds()).getCentre();
+    const auto centre = body.getLocalArea (&body.knob (ids::attackTrimId), body.knob (ids::attackTrimId).getLocalBounds()).getCentre();
     CHECK (body.getComponentAt (centre) != &slab);
 }
 
@@ -346,7 +354,7 @@ TEST_CASE ("The Gain Reduction meter and the graph follow the Gate as it closes"
 {
     Editor host;
     auto& body = bodyOf (host);
-    host.set (ids::releaseId, 5.0f);
+    closeFast (host);
     play (host, 0.001, 0.5); // -60 dB, under Gate Threshold: closed by Gate Range, 40 dB
     host.settleUntil ([&] { return body.gainReductionMeter().shownDb() > 20.0 && body.levelGraph().recordsTaken() > 0; });
     // The meter's scale is 24 dB (plugkit's): deeper Gain Reduction shows it full, and reads its true value.
@@ -393,12 +401,33 @@ TEST_CASE ("The editor's snapshots, for check.sh screens: the main view, and the
     CHECK (body.isExpanded());
 }
 
+TEST_CASE ("The editor's snapshot with Drums - Kick loaded and its release trimmed longer: Character on Kick's point")
+{
+    Editor host;
+    auto& session = host.processor.session();
+    const auto kick = "Drums" + juce::String::fromUTF8 (" \xe2\x80\x93 ") + "Kick";
+    bool loaded = false;
+    for (const auto& preset : session.presetLibrary().factoryPresets())
+        if (preset.name == kick)
+            loaded = session.loadPreset (preset.preset, preset.name);
+    REQUIRE (loaded);
+    auto& body = bodyOf (host);
+    body.setExpanded (true);
+    host.set (ids::releaseTrimId, 0.5f); // 80 ms to 160 ms
+    host.settleUntil ([&] { return body.characterControl().valueText() == "Fairly tight"; });
+    CHECK (body.advancedKnob (ids::releaseTrimId).valueText() == "160 ms");
+    CHECK_THAT (body.characterControl().knob().getValue(), WithinAbs (0.3, 1.0e-6));
+    CHECK (body.characterControl().valueText() == "Fairly tight");
+    host.settleAnimations();
+    harness::writeSnapshot (*host.editor, "editor-kick-trimmed");
+}
+
 TEST_CASE ("The editor's snapshot with drum hits playing: the graph and meters follow the Gate opening and closing")
 {
     Editor host;
     host.set (ids::thresholdId, -40.0f);
     host.set (ids::rangeId, 40.0f);
-    host.set (ids::releaseId, 80.0f);
+    host.set (ids::characterId, 0.3f); // Drums - Kick's timing: an 80 ms release
     playHits (host, 4.0);
     auto& body = bodyOf (host);
     // The Gate closed on the floor between hits, by up to its Range.
@@ -406,39 +435,84 @@ TEST_CASE ("The editor's snapshot with drum hits playing: the graph and meters f
     harness::writeSnapshot (*host.editor, "editor-gating");
 }
 
-TEST_CASE ("Character moves Gate Attack, Gate Hold and Gate Release together along the Gate Source's range, one undo step")
+TEST_CASE ("Character moves Gate Attack, Gate Hold and Gate Release together along the Gate Source's path, and always reads where it sits")
 {
     Editor host;
     auto& body = bodyOf (host);
     auto& character = body.characterControl().knob();
     CHECK_THAT (character.getValue(), WithinAbs (0.5, 1.0e-6));
+    CHECK (body.characterControl().valueText() == "Balanced");
     const int steps = host.processor.session().editHistory().undoSteps();
 
-    // A drag, as the knob makes one.
-    character.onDragStart();
-    character.setValue (0.0, juce::sendNotificationSync);
-    character.setValue (1.0, juce::sendNotificationSync);
-    character.onDragEnd();
+    // The knob is Gate Character: a turn is one undo step, and the Gate's timing follows the path.
+    {
+        const juce::Slider::ScopedDragNotification turn (character);
+        character.setValue (0.2, juce::sendNotificationSync);
+        character.setValue (1.0, juce::sendNotificationSync);
+    }
     host.settle();
-    const auto natural = gate1::settingsOf (gate1::Source::drums).natural;
-    CHECK_THAT (host.value (ids::attackId), WithinAbs (natural.attackMs, natural.attackMs * 0.01));
-    CHECK_THAT (host.value (ids::holdId), WithinAbs (natural.holdMs, natural.holdMs * 0.01));
-    CHECK_THAT (host.value (ids::releaseId), WithinAbs (natural.releaseMs, natural.releaseMs * 0.01));
+    CHECK_THAT (host.value (ids::characterId), WithinAbs (1.0, 1.0e-6));
+    const auto natural = gate1::timingAt (gate1::Source::drums, 1.0);
+    const auto settings = host.processor.heldSettings();
+    CHECK_THAT (settings.attackMs, WithinAbs (natural.attackMs, 1.0e-9));
+    CHECK_THAT (settings.holdMs, WithinAbs (natural.holdMs, 1.0e-9));
+    CHECK_THAT (settings.releaseMs, WithinAbs (natural.releaseMs, 1.0e-9));
+    host.settleUntil ([&] { return body.characterControl().valueText() == "Natural"; });
     CHECK (body.characterControl().valueText() == "Natural");
     CHECK (host.processor.session().editHistory().undoSteps() == steps + 1);
 
-    // A change outside a drag (the keys, a double-click) is one undo step of its own.
-    character.setValue (0.0, juce::sendNotificationSync);
-    host.settle();
-    CHECK_THAT (host.value (ids::attackId), WithinAbs (0.5, 0.01));
+    // The trims nudge the timing, and Character still reads where it sits: there is no "Custom".
+    host.set (ids::characterId, 0.0f);
+    host.set (ids::holdTrimId, 1.0f);
+    host.settleUntil ([&] { return body.characterControl().valueText() == "Tight"; });
     CHECK (body.characterControl().valueText() == "Tight");
-    CHECK (host.processor.session().editHistory().undoSteps() == steps + 2);
+    CHECK_THAT (character.getValue(), WithinAbs (0.0, 1.0e-6));
+    CHECK_THAT (host.processor.heldSettings().holdMs, WithinAbs (gate1::timingAt (gate1::Source::drums, 0.0).holdMs * 4.0, 1.0e-6));
+    CHECK (body.characterControl().hintText() == "How fast it opens and closes");
 
-    // Turning one of the timing knobs on its own takes Character off its range.
-    host.set (ids::holdId, 900.0f);
-    host.settleUntil ([&] { return body.characterControl().valueText() == "Custom"; });
-    CHECK (body.characterControl().valueText() == "Custom");
-    CHECK (body.characterControl().hintText() == "Advanced timing in use");
+    // A host moving Gate Character moves the knob.
+    host.set (ids::characterId, 0.72f);
+    host.settleUntil ([&] { return std::abs (character.getValue() - 0.72) < 1.0e-4; });
+    CHECK_THAT (character.getValue(), WithinAbs (0.72, 1.0e-4));
+}
+
+TEST_CASE ("The advanced Timing knobs are trims: centred with none, each reads the time the Gate uses")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    body.setExpanded (true);
+    host.settle();
+    auto& attack = body.advancedKnob (ids::attackTrimId);
+    auto& release = body.advancedKnob (ids::releaseTrimId);
+    // Drums at Balanced: Drums - Snare's timing, 0.05 ms attack and 150 ms release.
+    CHECK (attack.valueText() == "0.05 ms");
+    CHECK (release.valueText() == "150 ms");
+    CHECK_THAT (release.knob().getValue(), WithinAbs (0.0, 1.0e-9));
+
+    // Halfway up the release trim: twice as long, from wherever Character is.
+    release.knob().setValue (0.5, juce::sendNotificationSync);
+    host.settle();
+    CHECK_THAT (host.processor.heldSettings().releaseMs, WithinAbs (300.0, 1.0e-3));
+    CHECK (release.valueText() == "300 ms");
+    host.set (ids::characterId, 0.3f); // Drums - Kick's point: an 80 ms release, trimmed to 160
+    host.settle();
+    CHECK_THAT (host.processor.heldSettings().releaseMs, WithinAbs (160.0, 1.0e-3));
+
+    // The host reads a trim as how many times it multiplies its time.
+    auto& trim = host.parameter (ids::releaseTrimId);
+    CHECK (trim.getCurrentValueAsText() == "x2.00");
+    CHECK_THAT (trim.getValueForText ("x0.25"), WithinAbs (0.0, 1.0e-6));
+    CHECK_THAT (trim.getValueForText ("x1.00"), WithinAbs (0.5, 1.0e-6));
+
+    // A trim stops at the time's range: Drums' Natural release 800 ms, four times, is 3200 ms, inside 4000.
+    host.set (ids::characterId, 1.0f);
+    host.set (ids::releaseTrimId, 1.0f);
+    host.settle();
+    CHECK_THAT (host.processor.heldSettings().releaseMs, WithinAbs (3200.0, 1.0e-3));
+    host.set (ids::attackTrimId, -1.0f);
+    host.set (ids::characterId, 0.0f);
+    host.settle();
+    CHECK_THAT (host.processor.heldSettings().attackMs, WithinAbs (gate1::parameterRanges::attack.low, 1.0e-9)); // 0.02 / 4, kept at 0.01
 }
 
 TEST_CASE ("Dragging the Depth handle down deepens Gate Range, one undo step, and a double-click resets it")
@@ -472,39 +546,57 @@ TEST_CASE ("Dragging the Depth handle down deepens Gate Range, one undo step, an
     CHECK_THAT (host.value (ids::rangeId), WithinAbs (40.0, 1e-3));
 }
 
-TEST_CASE ("The Timing inset's handles drag Gate Attack, Gate Hold and Gate Release, one undo step each")
+TEST_CASE ("The Timing inset's handles drag the Gate's attack, hold and release by their trims, one undo step each")
 {
     Editor host;
     auto& timing = bodyOf (host).timingInset();
     const auto plot = timing.plotArea();
     const float third = plot.getWidth() / 3.0f;
-    // Each handle sits along its third by its parameter's travel, as its knob turns.
-    for (const auto& [which, id, startX] : { std::tuple { gate1::TimingInset::Handle::attack, ids::attackId, plot.getX() },
-                                             std::tuple { gate1::TimingInset::Handle::hold, ids::holdId, plot.getX() + third },
-                                             std::tuple { gate1::TimingInset::Handle::release, ids::releaseId, plot.getX() + 2.0f * third } })
+    // Each handle sits along its third by its time, as a time knob turns: log for attack and release.
+    const auto settings = host.processor.heldSettings();
+    const auto logShare = [] (double ms, gate1::ParameterRange r) { return static_cast<float> (std::log (ms / r.low) / std::log (r.high / r.low)); };
+    juce::NormalisableRange<double> hold { gate1::parameterRanges::hold.low, gate1::parameterRanges::hold.high };
+    hold.setSkewForCentre (50.0);
+    for (const auto& [which, share, startX] :
+         { std::tuple { gate1::TimingInset::Handle::attack, logShare (settings.attackMs, gate1::parameterRanges::attack), plot.getX() },
+           std::tuple { gate1::TimingInset::Handle::hold, static_cast<float> (hold.convertTo0to1 (settings.holdMs)), plot.getX() + third },
+           std::tuple { gate1::TimingInset::Handle::release, logShare (settings.releaseMs, gate1::parameterRanges::release), plot.getX() + 2.0f * third } })
     {
-        CAPTURE (id);
         const auto centre = timing.handleCentre (which);
-        CHECK_THAT (centre.x, WithinAbs (startX + host.parameter (id).getValue() * third, 0.5));
+        CHECK_THAT (centre.x, WithinAbs (startX + std::max (0.04f, share) * third, 0.5));
         CHECK (timing.hitTest (juce::roundToInt (centre.x), juce::roundToInt (centre.y)));
     }
     // Only the handles take the mouse.
     CHECK_FALSE (timing.hitTest (juce::roundToInt (plot.getCentreX()), juce::roundToInt (plot.getBottom()) + 20));
 
-    auto& release = host.parameter (ids::releaseId);
-    const float before = release.getValue();
+    // About a tenth of a third to the right, in whole pixels as the mouse moves: the release's share up by that, so
+    // 150 ms times 800 to that power (5 to 4000 ms, log).
+    const float dx = std::round (third * 0.1f);
+    const double expected = 150.0 * std::pow (800.0, static_cast<double> (dx / third));
     const int steps = host.processor.session().editHistory().undoSteps();
     const auto from = timing.handleCentre (gate1::TimingInset::Handle::release);
-    const juce::Point<float> to { from.x + third * 0.1f, from.y };
+    const juce::Point<float> to { from.x + dx, from.y };
     timing.mouseDown (harness::mouseEvent (timing, from, juce::ModifierKeys::leftButtonModifier, from));
     timing.mouseDrag (harness::mouseEvent (timing, to, juce::ModifierKeys::leftButtonModifier, from));
     timing.mouseUp (harness::mouseEvent (timing, to, {}, from));
     host.settle();
-    CHECK_THAT (release.getValue(), WithinAbs (before + 0.1f, 0.01));
+    CHECK_THAT (host.processor.heldSettings().releaseMs, WithinRel (expected, 0.01));
+    CHECK_THAT (host.value (ids::releaseTrimId), WithinAbs (std::log (expected / 150.0) / std::log (gate1::trimBase), 0.01));
+    CHECK_THAT (host.value (ids::characterId), WithinAbs (0.5, 1.0e-6)); // Character stays where it is
     CHECK (host.processor.session().editHistory().undoSteps() == steps + 1);
 
+    // Dragging far past where the trim runs out stops at four times.
     const auto now = timing.handleCentre (gate1::TimingInset::Handle::release);
-    timing.mouseDoubleClick (harness::mouseEvent (timing, now, juce::ModifierKeys::leftButtonModifier, now));
+    timing.mouseDown (harness::mouseEvent (timing, now, juce::ModifierKeys::leftButtonModifier, now));
+    timing.mouseDrag (harness::mouseEvent (timing, { now.x + third, now.y }, juce::ModifierKeys::leftButtonModifier, now));
+    timing.mouseUp (harness::mouseEvent (timing, { now.x + third, now.y }, {}, now));
     host.settle();
-    CHECK_THAT (host.value (ids::releaseId), WithinAbs (100.0, 1e-3));
+    CHECK_THAT (host.processor.heldSettings().releaseMs, WithinRel (600.0, 1.0e-4));
+
+    // A double-click takes the trim off.
+    const auto end = timing.handleCentre (gate1::TimingInset::Handle::release);
+    timing.mouseDoubleClick (harness::mouseEvent (timing, end, juce::ModifierKeys::leftButtonModifier, end));
+    host.settle();
+    CHECK_THAT (host.value (ids::releaseTrimId), WithinAbs (0.0, 1e-6));
+    CHECK_THAT (host.processor.heldSettings().releaseMs, WithinRel (150.0, 1.0e-6));
 }

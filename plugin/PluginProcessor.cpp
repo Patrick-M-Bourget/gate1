@@ -164,20 +164,15 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
 
 // ---- Gate Source and Character ----
 
-namespace
-{
-const char* const timingIds[] { parameters::attackId, parameters::holdId, parameters::releaseId };
-} // namespace
-
 void PluginProcessor::chooseSource (Source source)
 {
     const auto& s = settingsOf (source);
-    const auto timing = timingAt (source, defaultCharacter);
     const std::vector<std::pair<const char*, double>> writes {
         { parameters::sourceId, static_cast<double> (source) },
-        { parameters::attackId, timing.attackMs },
-        { parameters::holdId, timing.holdMs },
-        { parameters::releaseId, timing.releaseMs },
+        { parameters::characterId, defaultCharacter },
+        { parameters::attackTrimId, 0.0 },
+        { parameters::holdTrimId, 0.0 },
+        { parameters::releaseTrimId, 0.0 },
         { parameters::ratioId, s.ratio },
         { parameters::kneeId, s.kneeDb },
         { parameters::hysteresisId, s.hysteresisDb },
@@ -199,42 +194,15 @@ void PluginProcessor::chooseSource (Source source)
     sessionState.editHistory().endTransaction();
 }
 
-void PluginProcessor::beginCharacterEdit()
-{
-    sessionState.editHistory().beginTransaction();
-    for (const auto* id : timingIds)
-        parameters.getParameter (id)->beginChangeGesture();
-}
-
-void PluginProcessor::setCharacter (double character)
-{
-    const auto timing = timingAt (heldSource(), character);
-    const double plain[] { timing.attackMs, timing.holdMs, timing.releaseMs };
-    for (size_t i = 0; i < std::size (timingIds); ++i)
-    {
-        auto* parameter = parameters.getParameter (timingIds[i]);
-        parameter->setValueNotifyingHost (parameter->convertTo0to1 (static_cast<float> (plain[i])));
-    }
-}
-
-void PluginProcessor::endCharacterEdit()
-{
-    for (const auto* id : timingIds)
-        parameters.getParameter (id)->endChangeGesture();
-    sessionState.editHistory().endTransaction();
-}
-
 Source PluginProcessor::heldSource() const
 {
     const int index = juce::roundToInt (parameters.getRawParameterValue (parameters::sourceId)->load());
     return static_cast<Source> (juce::jlimit (0, sourceCount - 1, index));
 }
 
-std::optional<double> PluginProcessor::heldCharacter() const
-{
-    const auto settings = reader.read();
-    return characterOf (heldSource(), { settings.attackMs, settings.holdMs, settings.releaseMs });
-}
+double PluginProcessor::heldCharacter() const { return static_cast<double> (parameters.getRawParameterValue (parameters::characterId)->load()); }
+
+Timing PluginProcessor::heldUntrimmedTiming() const { return reader.untrimmed(); }
 
 } // namespace gate1
 
