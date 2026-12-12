@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Parameters.h"
+#include "Sources.h"
 #include "gate1/Engine.h"
 #include "plugkit/ui/ClipLights.h"
 #include "plugkit/ui/LevelHistory.h"
@@ -101,6 +102,19 @@ public:
     // while the editor closes and opens again; it is in no session, Preset or A/B side. Message thread.
     bool expandedView() const { return expanded; }
     void setExpandedView (bool on) { expanded = on; }
+
+    // Picks a Gate Source: writes it and its starting settings (Sources.h), Gate Attack, Gate Hold and Gate Release at
+    // the middle of its Character, as one undo step inside gestures. Message thread.
+    void chooseSource (Source source);
+    // Moves Gate Attack, Gate Hold and Gate Release to character (0 Tight, 1 Natural) on the Gate Source's range,
+    // inside gestures the caller opens (beginCharacterEdit, endCharacterEdit), so a drag is one undo step.
+    void beginCharacterEdit();
+    void setCharacter (double character);
+    void endCharacterEdit();
+    // The Gate Source the host parameter holds, and where Gate Attack, Gate Hold and Gate Release sit on its Character
+    // range: nothing when they are set apart from it ("Custom").
+    Source heldSource() const;
+    std::optional<double> heldCharacter() const;
 
     // Global Bypass's raw value, which the Level and Gain Reduction Graph dims its Gain Reduction by.
     const std::atomic<float>& globalBypassValue() const { return *parameters.getRawParameterValue (parameters::globalBypassId); }

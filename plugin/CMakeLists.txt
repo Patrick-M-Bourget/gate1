@@ -26,7 +26,8 @@ target_sources(gate1 PRIVATE
     Body.cpp
     Parameters.cpp
     PluginEditor.cpp
-    PluginProcessor.cpp)
+    PluginProcessor.cpp
+    Sources.cpp)
 
 # The Factory Presets, bundled into the plugin: every file in presets/factory, found again at each build
 # (CONFIGURE_DEPENDS), so adding or removing one needs no edit here.

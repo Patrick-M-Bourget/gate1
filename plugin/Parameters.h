@@ -12,6 +12,8 @@
 namespace gate1::parameters
 {
 
+// The sound the Gate is set up for (Sources.h): the editor's, as the Engine never reads it.
+inline constexpr const char* sourceId = "gate_source";
 // The Gate's, in the order hosts list them.
 inline constexpr const char* gateModeId = "gate_mode";
 inline constexpr const char* thresholdId = "gate_threshold";
