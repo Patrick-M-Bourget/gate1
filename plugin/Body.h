@@ -28,7 +28,12 @@
 #include "plugkit/ui/MeterLabel.h"
 #include "plugkit/ui/OutputMeter.h"
 #include "plugkit/ui/staple/controls/IconButton.h"
+#include "plugkit/ui/staple/controls/ControlSlab.h"
+#include "plugkit/ui/staple/controls/HeroControl.h"
 #include "plugkit/ui/staple/controls/Knob.h"
+#include "plugkit/ui/staple/controls/LabelledKnob.h"
+#include "plugkit/ui/staple/controls/PillButton.h"
+#include "plugkit/ui/staple/controls/SegmentedSwitch.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -49,116 +54,17 @@ juce::String timeText (double ms);
 // Character's reading: "Tight", "Fairly tight", "Balanced", "Fairly natural" or "Natural".
 juce::String characterText (double character);
 
-// A small knob on one host parameter for the advanced row: its name above, the knob, and its value under it in amber
-// (or what text() says, where set: a trim reads the time it results in), or "Off" while off() says so (a filter or
-// Lookahead switched off), the knob dimmed. The knob is named, titled and
-// tooltipped with the parameter's name, as a test finds it.
-class LabelledKnob final : public juce::Component
-{
-public:
-    LabelledKnob (juce::RangedAudioParameter& parameter, const juce::String& label, float diameter);
+// The suite's control row, as every plugin draws it (plugkit's staple/controls): an advanced-row knob reading its
+// value with readoutText, the main row's three hero controls, the Show advanced pill, Gate Mode's and Key Filter
+// Slope's switches, and the slab they sit on.
+using staple::ControlSlab;
+using staple::HeroControl;
+using staple::LabelledKnob;
+using staple::PillButton;
+using staple::SegmentedSwitch;
 
-    staple::Knob& knob() { return dial; }
-    juce::String valueText() const;
-    std::function<bool()> off;
-    std::function<juce::String()> text;
-
-    void resized() override;
-    void paint (juce::Graphics& g) override;
-
-    static constexpr int labelHeight = 16, valueHeight = 18, gap = 4;
-    int idealHeight() const { return labelHeight + gap + dial.getIdealSize() + gap + valueHeight; }
-
-private:
-    juce::RangedAudioParameter& parameter;
-    staple::Knob dial;
-    juce::SliderParameterAttachment attachment;
-    juce::String label;
-};
-
-// One of the main row's three controls: its title above, a large knob, its value under it in amber, and a line saying
-// what it does, with words at the knob's two ends where they help ("Tight", "Natural").
-class HeroControl final : public juce::Component
-{
-public:
-    HeroControl (const juce::String& title, const juce::String& hint, float diameter);
-
-    staple::Knob& knob() { return dial; }
-    void setValueText (const juce::String& text);
-    void setHint (const juce::String& text);
-    void setEnds (const juce::String& low, const juce::String& high);
-    juce::String valueText() const { return value; }
-    juce::String hintText() const { return hint; }
-
-    void resized() override;
-    void paint (juce::Graphics& g) override;
-
-    static constexpr int width = 156, titleHeight = 18, valueHeight = 20, hintHeight = 16, gap = 4;
-    int idealHeight() const { return titleHeight + gap + dial.getIdealSize() + gap + valueHeight + hintHeight; }
-
-private:
-    staple::Knob dial;
-    juce::String title, value, hint, lowEnd, highEnd;
-    float diameter;
-};
-
-// A rounded text button, lit while on: "Show advanced", "Hide advanced".
-class PillButton final : public juce::Button
-{
-public:
-    explicit PillButton (const juce::String& name);
-    void paintButton (juce::Graphics& g, bool highlighted, bool down) override;
-    int idealWidth() const;
-    static constexpr int height = 30;
-};
-
-// A switch between a choice parameter's few choices, all in view at once, one click to pick: a rounded track with a
-// raised segment under the chosen one. Each segment is a button titled with its choice, so a screen reader reads
-// "Duck, selected". Picking moves the parameter as one gesture, one undo step.
-class SegmentedSwitch final : public juce::Component
-{
-public:
-    explicit SegmentedSwitch (juce::RangedAudioParameter& parameter);
-    ~SegmentedSwitch() override;
-
-    int chosen() const { return choice; }
-    // The segment for a choice, by index.
-    juce::Button& segment (int index);
-    int idealWidth() const;
-
-    void resized() override;
-    void paint (juce::Graphics& g) override;
-
-    static constexpr int height = 26;
-
-private:
-    class Segment;
-    void show (float value);
-
-    std::vector<std::unique_ptr<Segment>> segments;
-    juce::ParameterAttachment attachment;
-    int choice = 0;
-};
-
-// The floating slab the controls sit on (eq1's Band panel, in the amber of gate1's curve): raised, with a bell rising
-// from the centre of its top edge, an amber wash from the top centre and an amber hairline along the top, and hairlines
-// between the groups. It only paints, and lets every click through to the controls on it and the graph around it.
-class ControlSlab final : public juce::Component
-{
-public:
-    ControlSlab();
-
-    void setDividers (std::vector<juce::Rectangle<int>> lines);
-    void resized() override;
-    void paint (juce::Graphics& g) override;
-
-    static constexpr int bell = 22, paddingTop = 16, paddingSide = 26, paddingBottom = 14;
-
-private:
-    juce::Path slab;
-    std::vector<juce::Rectangle<int>> dividers;
-};
-
+// A hero control's column in the main row.
+constexpr int heroWidth = 156;
 
 // The Timing inset, in the graph's top-left corner under Gate Mode: the Gate opening and closing as a shape, rising
 // over its attack, held open over its hold once the sound falls under Gate Threshold, and falling over its release, in
