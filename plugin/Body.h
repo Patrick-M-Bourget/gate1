@@ -3,10 +3,14 @@
 // gate1's editor body, laid out as eq1's is: the Level and Gain Reduction Graph fills the window, with the Gain
 // Reduction and Output meters at its right, and the controls sit on one floating slab at the bottom centre, its bell
 // rising into the graph's fading lower edge. Gate Threshold is a line on the graph that is dragged up and down, with its
-// value on a pill at its left. The slab holds the controls in three groups, split by hairlines: Level (Gate Mode,
-// Gate Threshold, Gate Range, Gate Ratio), Time (Gate Attack, Gate Hold, Gate Release) and Key (Detection Source,
-// the Key filters with their switches, Key Listen). The chevron on the bell opens the Expanded View, which grows the
-// slab upwards by a row: Gate Knee and Hysteresis under Level, Gate Lookahead with its switch under Time.
+// value on a pill at its left.
+//
+// The controls are placed by how often they are turned. Gate Mode, picked once per use, sits in the graph's top-left
+// corner beside the Gate's state. The slab's main row holds the ones turned on every source, large: Gate Threshold,
+// Gate Range and Gate Release; then, smaller, Gate Attack, Gate Hold and Gate Ratio (a gentle Ratio is how a vocal is
+// expanded rather than gated), and the Key filters with their switches and Key Listen (how a drum's gate ignores the
+// other drums). The chevron on the bell opens the advanced row (the Expanded View) above it, for set-once and
+// fine-tuning controls: Detection Source, Gate Knee, Hysteresis, and Gate Lookahead with its switch.
 
 #include "PluginProcessor.h"
 #include "plugkit/ui/EditorTick.h"
@@ -167,7 +171,7 @@ public:
     staple::IconButton& keyListenButton() { return keyListen; }
     staple::IconButton& expandButton() { return expand; }
 
-    static constexpr int meterWidth = 44, gap = 12, buttonSize = 24, column = 78, heroColumn = 92, dividerSpace = 26;
+    static constexpr int meterWidth = 44, gap = 12, buttonSize = 24, column = 78, heroColumn = 92, dividerSpace = 26, advancedGap = 18;
     // How far the graph runs down behind the slab's bell, into its own fading lower edge.
     static constexpr int graphUnderBell = 34;
 
@@ -177,6 +181,8 @@ private:
     LabelledKnob& addKnob (const juce::String& parameterId, const juce::String& label, float diameter);
     juce::RangedAudioParameter& parameter (const juce::String& id);
     void setUpToggle (staple::IconButton& button);
+    // Where the Gate's state is drawn.
+    juce::Rectangle<float> stateArea() const;
 
     PluginProcessor& processor;
     plugkit::ui::LevelHistory<LevelRecord> history;

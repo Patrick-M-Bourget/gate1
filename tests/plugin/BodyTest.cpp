@@ -73,7 +73,7 @@ void click (juce::Component& target)
 
 } // namespace
 
-TEST_CASE ("Every control in the spec's main view shows, on its host parameter")
+TEST_CASE ("Every everyday control shows, on its host parameter; the set-once and fine-tuning ones wait in the advanced row")
 {
     Editor host;
     for (const auto* id : { ids::thresholdId, ids::rangeId, ids::ratioId, ids::attackId, ids::holdId, ids::releaseId,
@@ -85,12 +85,22 @@ TEST_CASE ("Every control in the spec's main view shows, on its host parameter")
         knob.setValue (knob.getMinimum(), juce::sendNotificationSync);
         CHECK_THAT (host.parameter (id).getValue(), WithinAbs (0.0, 1.0e-9));
     }
-    for (const auto* title : { "Gate Mode", "Detection Source", "Key High-Pass", "Key Low-Pass", "Key Listen", "Expanded View",
+    for (const auto* title : { "Gate Mode", "Key High-Pass", "Key Low-Pass", "Key Listen", "Expanded View",
                                "Level and Gain Reduction Graph", "Gate Gain Reduction" })
     {
         CAPTURE (title);
         host.showing<juce::Component> (title);
     }
+    auto& body = bodyOf (host);
+    CHECK_FALSE (body.detectionSourceSwitch().isShowing());
+    CHECK_FALSE (body.knob (ids::kneeId).isShowing());
+    // Threshold, Range and Release are the large knobs; Attack and Hold are smaller.
+    for (const auto* id : { ids::rangeId, ids::releaseId })
+        CHECK (body.knob (id).getWidth() == body.knob (ids::thresholdId).getWidth());
+    for (const auto* id : { ids::attackId, ids::holdId, ids::ratioId })
+        CHECK (body.knob (id).getWidth() < body.knob (ids::thresholdId).getWidth());
+    // Gate Mode sits on the graph.
+    CHECK (body.levelGraph().getBounds().contains (body.gateModeSwitch().getBounds()));
     CHECK (host.findAll<plugkit::ui::OutputMeter> ([] (auto& m) { return m.isShowing(); }).size() == 1);
 }
 
@@ -123,7 +133,7 @@ TEST_CASE ("Duck dims Gate Ratio and Gate Knee, which do nothing in it")
     CHECK (body.knob (ids::kneeId).isEnabled());
 }
 
-TEST_CASE ("The expanded view shows Gate Knee, Hysteresis and Gate Lookahead, and stays as the editor reopens")
+TEST_CASE ("The expanded view shows Detection Source, Gate Knee, Hysteresis and Gate Lookahead, and stays as the editor reopens")
 {
     Editor host;
     auto& body = bodyOf (host);
@@ -131,12 +141,15 @@ TEST_CASE ("The expanded view shows Gate Knee, Hysteresis and Gate Lookahead, an
     for (const auto* id : { ids::kneeId, ids::hysteresisId, ids::lookaheadId })
         CHECK_FALSE (body.knob (id).isShowing());
     CHECK_FALSE (body.lookaheadButton().isShowing());
+    CHECK_FALSE (body.detectionSourceSwitch().isShowing());
     const auto mainRowTop = body.getLocalArea (&body.knob (ids::thresholdId), body.knob (ids::thresholdId).getLocalBounds()).getY();
     const auto slabTop = body.controlSlab().getY();
 
     click (body.expandButton());
     host.settle();
     CHECK (body.isExpanded());
+    CHECK (body.detectionSourceSwitch().isShowing());
+    CHECK (body.controlSlab().getBounds().contains (body.detectionSourceSwitch().getBounds()));
     for (const auto* id : { ids::kneeId, ids::hysteresisId, ids::lookaheadId })
     {
         CAPTURE (id);
@@ -277,7 +290,7 @@ TEST_CASE ("The slab lets clicks through to its controls, and sits inside the bo
         CAPTURE (id);
         CHECK (slab.getBounds().contains (body.getLocalArea (&body.knob (id), body.knob (id).getLocalBounds())));
     }
-    for (juce::Component* c : { static_cast<juce::Component*> (&body.gateModeSwitch()), static_cast<juce::Component*> (&body.detectionSourceSwitch()),
+    for (juce::Component* c : { static_cast<juce::Component*> (&body.keyHighPassButton()), static_cast<juce::Component*> (&body.keyLowPassButton()),
                                 static_cast<juce::Component*> (&body.keyListenButton()) })
         CHECK (slab.getBounds().contains (c->getBounds()));
     const auto centre = body.getLocalArea (&body.knob (ids::attackId), body.knob (ids::attackId).getLocalBounds()).getCentre();

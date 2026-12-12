@@ -372,11 +372,11 @@ Body::Body (PluginProcessor& p)
         addAndMakeVisible (*c);
 
     thresholdKnob = &addKnob (parameters::thresholdId, "Threshold", staple::tokens::knob::gain);
-    rangeKnob = &addKnob (parameters::rangeId, "Range", staple::tokens::knob::q);
+    rangeKnob = &addKnob (parameters::rangeId, "Range", staple::tokens::knob::gain);
     ratioKnob = &addKnob (parameters::ratioId, "Ratio", staple::tokens::knob::q);
     attackKnob = &addKnob (parameters::attackId, "Attack", staple::tokens::knob::q);
     holdKnob = &addKnob (parameters::holdId, "Hold", staple::tokens::knob::q);
-    releaseKnob = &addKnob (parameters::releaseId, "Release", staple::tokens::knob::q);
+    releaseKnob = &addKnob (parameters::releaseId, "Release", staple::tokens::knob::gain);
     highPassKnob = &addKnob (parameters::keyHighPassId, "High-Pass", staple::tokens::knob::q);
     lowPassKnob = &addKnob (parameters::keyLowPassId, "Low-Pass", staple::tokens::knob::q);
     kneeKnob = &addKnob (parameters::kneeId, "Knee", staple::tokens::knob::q);
@@ -394,16 +394,15 @@ Body::Body (PluginProcessor& p)
     expand.setToggleState (processor.expandedView(), juce::dontSendNotification);
     expand.onClick = [this] { setExpanded (expand.getToggleState()); };
 
-    // Tab goes through the slab left to right, group by group, then the Expanded View's row.
+    // Tab goes as the eye does: Gate Mode, the main row left to right, then the advanced row.
     int order = 0;
     for (juce::Component* c : { static_cast<juce::Component*> (&gateMode), static_cast<juce::Component*> (&thresholdKnob->knob()),
-                                static_cast<juce::Component*> (&rangeKnob->knob()), static_cast<juce::Component*> (&ratioKnob->knob()),
+                                static_cast<juce::Component*> (&rangeKnob->knob()), static_cast<juce::Component*> (&releaseKnob->knob()),
                                 static_cast<juce::Component*> (&attackKnob->knob()), static_cast<juce::Component*> (&holdKnob->knob()),
-                                static_cast<juce::Component*> (&releaseKnob->knob()), static_cast<juce::Component*> (&detectionSource),
-                                static_cast<juce::Component*> (&keyHighPass), static_cast<juce::Component*> (&highPassKnob->knob()),
+                                static_cast<juce::Component*> (&ratioKnob->knob()), static_cast<juce::Component*> (&keyHighPass), static_cast<juce::Component*> (&highPassKnob->knob()),
                                 static_cast<juce::Component*> (&keyLowPass), static_cast<juce::Component*> (&lowPassKnob->knob()),
                                 static_cast<juce::Component*> (&keyListen), static_cast<juce::Component*> (&expand),
-                                static_cast<juce::Component*> (&kneeKnob->knob()), static_cast<juce::Component*> (&hysteresisKnob->knob()),
+                                static_cast<juce::Component*> (&detectionSource), static_cast<juce::Component*> (&kneeKnob->knob()), static_cast<juce::Component*> (&hysteresisKnob->knob()),
                                 static_cast<juce::Component*> (&lookaheadOn), static_cast<juce::Component*> (&lookaheadKnob->knob()) })
         c->setExplicitFocusOrder (++order);
 
@@ -453,8 +452,8 @@ void Body::setExpanded (bool expanded)
     expand.setToggleState (expanded, juce::dontSendNotification);
     // Up opens the row above, down folds it away.
     expand.setIconRotation (expanded ? juce::MathConstants<float>::pi : 0.0f);
-    expand.setTooltip (expanded ? "Hide the Expanded View" : "Show the Expanded View");
-    for (juce::Component* c : { static_cast<juce::Component*> (kneeKnob), static_cast<juce::Component*> (hysteresisKnob),
+    expand.setTooltip (expanded ? "Hide the advanced controls" : "Show the advanced controls");
+    for (juce::Component* c : { static_cast<juce::Component*> (&detectionSource), static_cast<juce::Component*> (kneeKnob), static_cast<juce::Component*> (hysteresisKnob),
                                 static_cast<juce::Component*> (lookaheadKnob), static_cast<juce::Component*> (&lookaheadOn) })
         c->setVisible (expanded);
     resized();
@@ -485,23 +484,38 @@ void Body::tick (double)
     if (now != state)
     {
         state = now;
-        repaint (graph.getBounds().withSize (160, 40));
+        repaint (stateArea().toNearestInt().expanded (4));
     }
+}
+
+juce::Rectangle<float> Body::stateArea() const
+{
+    // Right of the Gate Mode switch, in the graph's top-left corner.
+    return { static_cast<float> (gateMode.getRight()) + 16.0f, static_cast<float> (gateMode.getY()), 120.0f,
+             static_cast<float> (SegmentedSwitch::height) };
 }
 
 void Body::paintOverChildren (juce::Graphics& g)
 {
-    // The Gate's state in the graph's top-left corner: a dot (amber while it lets the audio through, dim while it
-    // holds it down) and the word.
-    const auto corner = graph.getBounds().toFloat().translated (16.0f, 14.0f);
+    // The Gate's state: a dot (amber while it lets the audio through, dim while it holds it down) and the word.
+    const auto area = stateArea();
     const bool passing = state == "Open";
-    const juce::Rectangle<float> dot { corner.getX(), corner.getY() + 4.0f, 7.0f, 7.0f };
+    const juce::Rectangle<float> dot { area.getX(), area.getCentreY() - 3.5f, 7.0f, 7.0f };
     g.setColour (state == "Bypassed" ? colour::text3.withMultipliedAlpha (0.5f) : passing ? colour::curveMain : colour::text3);
     g.fillEllipse (dot);
     g.setColour (passing ? colour::text2 : colour::text3);
     g.setFont (staple::labelFont().withExtraKerningFactor (size::capsTracking));
-    g.drawText (state.toUpperCase(), juce::Rectangle<float> (dot.getRight() + 8.0f, corner.getY(), 120.0f, 15.0f), juce::Justification::centredLeft,
-                false);
+    g.drawText (state.toUpperCase(), area.withTrimmedLeft (15.0f), juce::Justification::centredLeft, false);
+
+    // Detection Source's label, on the advanced row's label baseline as the knobs' are.
+    if (detectionSource.isVisible())
+    {
+        g.setColour (colour::text3);
+        g.drawText ("KEY SOURCE",
+                    juce::Rectangle<int> (detectionSource.getX(), kneeKnob->getBottom() - LabelledKnob::labelHeight, detectionSource.getWidth(),
+                                          LabelledKnob::labelHeight),
+                    juce::Justification::centred, false);
+    }
 }
 
 void Body::resized()
@@ -509,15 +523,15 @@ void Body::resized()
     auto area = getLocalBounds();
     const bool expanded = isExpanded();
     const int bigRow = thresholdKnob->idealHeight();
-    const int smallRow = rangeKnob->idealHeight();
+    const int smallRow = attackKnob->idealHeight();
 
-    // The slab's content: a row for the switches over the knobs; the Expanded View's row above them when open.
-    const int expandedHeight = expanded ? smallRow + 14 : 0;
-    const int contentHeight = expandedHeight + SegmentedSwitch::height + 12 + bigRow;
-    const int levelWidth = heroColumn + 2 * column, timeWidth = 3 * column;
+    // The main row: Threshold, Range and Release large; Attack, Hold and Ratio smaller; the Key filters and Key Listen.
+    const int mainWidth = 3 * heroColumn, timeWidth = 3 * column;
     const int keyWidth = 2 * (buttonSize + column) + 8 + buttonSize;
-    const int slabWidth = 2 * ControlSlab::paddingSide + levelWidth + timeWidth + keyWidth + 2 * dividerSpace;
-    const int slabHeight = ControlSlab::bell + ControlSlab::paddingTop + contentHeight + ControlSlab::paddingBottom;
+    const int slabWidth = 2 * ControlSlab::paddingSide + mainWidth + timeWidth + keyWidth + 2 * dividerSpace;
+    // The advanced row, when open, above it: Detection Source, then Knee and Hysteresis, then Lookahead.
+    const int advancedHeight = expanded ? smallRow + advancedGap : 0;
+    const int slabHeight = ControlSlab::bell + ControlSlab::paddingTop + advancedHeight + bigRow + ControlSlab::paddingBottom;
     const auto slabBounds = area.withSizeKeepingCentre (std::min (slabWidth, area.getWidth()), slabHeight).withBottomY (area.getBottom());
     slab.setBounds (slabBounds);
 
@@ -536,6 +550,8 @@ void Body::resized()
     graph.setBounds (top);
     // The line takes the graph's scale, so it covers exactly the graph.
     threshold.setBounds (top);
+    // Gate Mode, chosen once per use, in the graph's top-left corner with the Gate's state beside it.
+    gateMode.setBounds (top.getX() + 14, top.getY() + 10, gateMode.idealWidth(), SegmentedSwitch::height);
 
     // The chevron on the bell's crown.
     expand.setBounds (juce::Rectangle<int> (buttonSize, buttonSize).withCentre ({ slabBounds.getCentreX(), slabBounds.getY() + 14 }));
@@ -543,63 +559,59 @@ void Body::resized()
     auto content = slabBounds.withTrimmedTop (ControlSlab::bell + ControlSlab::paddingTop)
                        .withTrimmedBottom (ControlSlab::paddingBottom)
                        .reduced (ControlSlab::paddingSide, 0);
-    // Top to bottom: the switches, the Expanded View's row when open, the main row. Opening it grows the slab upwards
-    // and leaves the main row where it was.
-    auto switches = content.removeFromTop (SegmentedSwitch::height);
-    content.removeFromTop (12);
-    auto expandedRow = content.removeFromTop (expandedHeight).withTrimmedBottom (14);
-    auto knobsRow = content; // bigRow tall; every label on its bottom
+    auto advanced = content.removeFromTop (advancedHeight).withTrimmedBottom (advancedGap);
+    auto row = content; // bigRow tall; every label on its bottom
 
-    std::vector<juce::Rectangle<int>> dividers;
-    const auto divide = [&] (int x) {
-        dividers.push_back (juce::Rectangle<int> (x - slabBounds.getX(), switches.getY() - slabBounds.getY(), 1, knobsRow.getBottom() - switches.getY()));
+    // Each small knob's face centre, so a switch beside it lines up with it.
+    const auto faceCentreY = [] (juce::Rectangle<int> r) {
+        return r.getBottom() - LabelledKnob::labelHeight - LabelledKnob::labelGap - static_cast<int> (staple::tokens::knob::q) / 2;
     };
 
-    // Level: Gate Mode over Threshold, Range and Ratio; Knee and Hysteresis above Range and Ratio when expanded.
-    auto level = knobsRow.removeFromLeft (levelWidth);
-    auto levelSwitches = switches.removeFromLeft (levelWidth);
-    auto levelExpanded = expandedRow.removeFromLeft (levelWidth);
-    gateMode.setBounds (levelSwitches.withWidth (gateMode.idealWidth()).withSizeKeepingCentre (gateMode.idealWidth(), SegmentedSwitch::height));
-    thresholdKnob->setBounds (level.removeFromLeft (heroColumn));
-    rangeKnob->setBounds (level.removeFromLeft (column));
-    ratioKnob->setBounds (level.removeFromLeft (column));
-    levelExpanded.removeFromLeft (heroColumn);
-    kneeKnob->setBounds (levelExpanded.removeFromLeft (column));
-    hysteresisKnob->setBounds (levelExpanded.removeFromLeft (column));
+    std::vector<juce::Rectangle<int>> dividers;
+    const auto divide = [&] (int x, juce::Rectangle<int> r) {
+        dividers.push_back (juce::Rectangle<int> (x - slabBounds.getX(), r.getY() - slabBounds.getY(), 1, r.getHeight()));
+    };
 
-    divide (knobsRow.getX() + dividerSpace / 2);
-    knobsRow.removeFromLeft (dividerSpace);
-    switches.removeFromLeft (dividerSpace);
-    expandedRow.removeFromLeft (dividerSpace);
-
-    // Time: Attack, Hold and Release; Gate Lookahead and its switch above them when expanded.
-    auto time = knobsRow.removeFromLeft (timeWidth);
-    switches.removeFromLeft (timeWidth);
-    auto timeExpanded = expandedRow.removeFromLeft (timeWidth);
-    attackKnob->setBounds (time.removeFromLeft (column));
-    holdKnob->setBounds (time.removeFromLeft (column));
-    releaseKnob->setBounds (time.removeFromLeft (column));
-    // Gate Lookahead above Release, its switch beside its face, as the Key filters' are.
-    lookaheadKnob->setBounds (timeExpanded.removeFromRight (column));
-    const int lookaheadFaceY = timeExpanded.getBottom() - LabelledKnob::labelHeight - LabelledKnob::labelGap - static_cast<int> (staple::tokens::knob::q) / 2;
-    lookaheadOn.setBounds (juce::Rectangle<int> (buttonSize, buttonSize).withCentre ({ timeExpanded.getRight() - buttonSize / 2, lookaheadFaceY }));
-
-    divide (knobsRow.getX() + dividerSpace / 2);
-    knobsRow.removeFromLeft (dividerSpace);
-    switches.removeFromLeft (dividerSpace);
-
-    // Key: Detection Source over the Key filters, each with its switch beside its face, and Key Listen.
-    detectionSource.setBounds (switches.withWidth (detectionSource.idealWidth()).withSizeKeepingCentre (detectionSource.idealWidth(), SegmentedSwitch::height));
-    const int faceCentreY = knobsRow.getBottom() - LabelledKnob::labelHeight - LabelledKnob::labelGap - static_cast<int> (staple::tokens::knob::q) / 2;
+    thresholdKnob->setBounds (row.removeFromLeft (heroColumn));
+    rangeKnob->setBounds (row.removeFromLeft (heroColumn));
+    releaseKnob->setBounds (row.removeFromLeft (heroColumn));
+    divide (row.getX() + dividerSpace / 2, row);
+    row.removeFromLeft (dividerSpace);
+    attackKnob->setBounds (row.removeFromLeft (column));
+    holdKnob->setBounds (row.removeFromLeft (column));
+    ratioKnob->setBounds (row.removeFromLeft (column));
+    divide (row.getX() + dividerSpace / 2, row);
+    row.removeFromLeft (dividerSpace);
     const auto placeFilter = [&] (juce::Button& onOff, LabelledKnob& k) {
-        onOff.setBounds (juce::Rectangle<int> (buttonSize, buttonSize).withCentre ({ knobsRow.getX() + buttonSize / 2, faceCentreY }));
-        knobsRow.removeFromLeft (buttonSize);
-        k.setBounds (knobsRow.removeFromLeft (column));
+        onOff.setBounds (juce::Rectangle<int> (buttonSize, buttonSize).withCentre ({ row.getX() + buttonSize / 2, faceCentreY (row) }));
+        row.removeFromLeft (buttonSize);
+        k.setBounds (row.removeFromLeft (column));
     };
     placeFilter (keyHighPass, *highPassKnob);
     placeFilter (keyLowPass, *lowPassKnob);
-    knobsRow.removeFromLeft (8);
-    keyListen.setBounds (juce::Rectangle<int> (buttonSize, buttonSize).withCentre ({ knobsRow.getX() + buttonSize / 2, faceCentreY }));
+    row.removeFromLeft (8);
+    keyListen.setBounds (juce::Rectangle<int> (buttonSize, buttonSize).withCentre ({ row.getX() + buttonSize / 2, faceCentreY (row) }));
+
+    if (expanded)
+    {
+        // Centred over the main row, with a hairline under it.
+        const int advancedWidth = detectionSource.idealWidth() + dividerSpace + 2 * column + dividerSpace + buttonSize + column;
+        auto r = advanced.withSizeKeepingCentre (std::min (advancedWidth, advanced.getWidth()), advanced.getHeight());
+        detectionSource.setBounds (r.removeFromLeft (detectionSource.idealWidth())
+                                       .withSizeKeepingCentre (detectionSource.idealWidth(), SegmentedSwitch::height)
+                                       .withCentre ({ r.getX() - detectionSource.idealWidth() / 2, faceCentreY (advanced) }));
+        divide (r.getX() + dividerSpace / 2, r);
+        r.removeFromLeft (dividerSpace);
+        kneeKnob->setBounds (r.removeFromLeft (column));
+        hysteresisKnob->setBounds (r.removeFromLeft (column));
+        divide (r.getX() + dividerSpace / 2, r);
+        r.removeFromLeft (dividerSpace);
+        lookaheadOn.setBounds (juce::Rectangle<int> (buttonSize, buttonSize).withCentre ({ r.getX() + buttonSize / 2, faceCentreY (r) }));
+        r.removeFromLeft (buttonSize);
+        lookaheadKnob->setBounds (r.removeFromLeft (column));
+        dividers.push_back (juce::Rectangle<int> (ControlSlab::paddingSide, advanced.getBottom() + advancedGap / 2 - slabBounds.getY(),
+                                                  slabBounds.getWidth() - 2 * ControlSlab::paddingSide, 1));
+    }
 
     slab.setDividers (std::move (dividers));
 }
