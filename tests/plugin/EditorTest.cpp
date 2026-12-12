@@ -17,6 +17,7 @@ TEST_CASE ("The editor opens with the product's header, on stereo and on mono")
     host.editor.reset();
     juce::AudioProcessor::BusesLayout layout;
     layout.inputBuses.add (channels);
+    layout.inputBuses.add (juce::AudioChannelSet::stereo()); // the Sidechain
     layout.outputBuses.add (channels);
     REQUIRE (host.processor.setBusesLayout (layout));
     host.processor.prepareToPlay (48000.0, 512);

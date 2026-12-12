@@ -6,6 +6,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <atomic>
+
 namespace gate1
 {
 
@@ -20,6 +22,7 @@ public:
     PluginProcessor();
     // With the per-user settings file and the User Preset folder given, so a test keeps both in a folder of its own.
     PluginProcessor (juce::File userSettingsFile, juce::File presetFolder);
+    ~PluginProcessor() override;
 
     void prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock) override;
     void releaseResources() override {}
@@ -60,8 +63,19 @@ public:
     plugkit::ui::Session& session() { return sessionState; }
     // The host parameters, which the editor's controls attach to.
     juce::AudioProcessorValueTreeState& parameterState() { return parameters; }
-    // The Settings the host parameters hold, as the Plugin Shell hands them to the Engine. Any thread.
-    Settings heldSettings() const { return reader.read(); }
+    // The Settings the host parameters hold, as the Plugin Shell hands them to the Engine, Key Listen included. Any
+    // thread.
+    Settings heldSettings() const
+    {
+        auto settings = reader.read();
+        settings.keyListen = keyListen();
+        return settings;
+    }
+
+    // Key Listen: plays what the Gate hears in place of the output. The editor holds it; it is no host parameter, so
+    // it is in no session, Preset or A/B side, and a reloaded session never starts with it on. Any thread.
+    void setKeyListen (bool on) { heldKeyListen.store (on, std::memory_order_relaxed); }
+    bool keyListen() const { return heldKeyListen.load (std::memory_order_relaxed); }
 
 private:
     void play (juce::AudioBuffer<float>& buffer, bool hostBypassed);
@@ -73,6 +87,20 @@ private:
     // The Settings last handed to the Engine, on the audio thread only.
     Settings publishedSettings;
     bool publishedSincePrepare = false;
+    std::atomic<bool> heldKeyListen { false };
+
+    // Reports to the host the latency the Gate Lookahead switch asks for (gate1/Settings.h's latencySamples()), at the
+    // sample rate last prepared: at prepareToPlay(), whenever the switch moves (from the editor or the host), and after
+    // a state restore. Any thread may call it: setLatencySamples() is safe from any, as JUCE's wrappers pass the change
+    // to the host on the message thread.
+    void reportLatency();
+    std::atomic<double> preparedSampleRate { 0.0 };
+    struct LookaheadListener final : juce::AudioProcessorValueTreeState::Listener
+    {
+        explicit LookaheadListener (PluginProcessor& p) : processor (p) {}
+        void parameterChanged (const juce::String&, float) override { processor.reportLatency(); }
+        PluginProcessor& processor;
+    } lookaheadListener { *this };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginProcessor)
 };

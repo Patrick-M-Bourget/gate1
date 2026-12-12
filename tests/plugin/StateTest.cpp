@@ -4,8 +4,13 @@
 #include "plugkit/ui/PresetSettings.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <limits>
+#include <utility>
 
 namespace
 {
@@ -30,17 +35,47 @@ void set (juce::AudioProcessor& processor, const juce::String& id, float plain)
 
 TEST_CASE ("A saved session restores every parameter in a new instance")
 {
+    namespace ids = gate1::parameters;
     const juce::ScopedJuceInitialiser_GUI juce;
+    // Each parameter away from its default, at a value its travel holds exactly enough to survive the round trip.
+    const std::pair<const char*, float> values[] = {
+        { ids::gateModeId, 1.0f },         { ids::thresholdId, -52.5f },     { ids::rangeId, 72.0f },
+        { ids::ratioId, 3.0f },            { ids::attackId, 0.25f },         { ids::holdId, 150.0f },
+        { ids::releaseId, 640.0f },        { ids::kneeId, 9.0f },            { ids::hysteresisId, 3.5f },
+        { ids::lookaheadOnId, 1.0f },      { ids::lookaheadId, 4.5f },       { ids::detectionSourceId, 1.0f },
+        { ids::keyHighPassOnId, 1.0f },    { ids::keyHighPassId, 180.0f },   { ids::keyLowPassOnId, 1.0f },
+        { ids::keyLowPassId, 6000.0f },    { ids::outputGainId, -7.5f },     { ids::globalBypassId, 1.0f },
+    };
     host::TemporaryProcessor saved;
-    set (saved, gate1::parameters::outputGainId, -7.5f);
-    set (saved, gate1::parameters::globalBypassId, 1.0f);
+    for (const auto& [id, plain] : values)
+        set (saved, id, plain);
     juce::MemoryBlock state;
     saved.getStateInformation (state);
 
     host::TemporaryProcessor restored;
     restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
-    CHECK (value (restored, gate1::parameters::outputGainId) == -7.5f);
-    CHECK (value (restored, gate1::parameters::globalBypassId) == 1.0f);
+    for (const auto& [id, plain] : values)
+    {
+        CAPTURE (id);
+        CHECK_THAT (value (restored, id), Catch::Matchers::WithinRel (plain, 1.0e-5f));
+    }
+    // Every host parameter is in the list above.
+    CHECK (restored.getParameters().size() == static_cast<int> (std::size (values)));
+}
+
+TEST_CASE ("Gate Ratio reaches the hard gate exactly, and reads and writes it as infinity")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    host::TemporaryProcessor processor;
+    auto* ratio = processor.parameterState().getParameter (gate1::parameters::ratioId);
+    REQUIRE (ratio != nullptr);
+    CHECK (std::isinf (value (processor, gate1::parameters::ratioId)));
+    CHECK (ratio->getValue() == 1.0f);
+    CHECK (ratio->getText (1.0f, 100) == juce::String (juce::CharPointer_UTF8 ("\xe2\x88\x9e")));
+    CHECK (ratio->getValueForText ("inf") == 1.0f);
+    CHECK_THAT (ratio->getValueForText ("1.5"), Catch::Matchers::WithinAbs (0.0f, 1.0e-6f));
+    CHECK_THAT (ratio->getValueForText ("2"), Catch::Matchers::WithinAbs (0.25f, 1.0e-6f));
+    CHECK (processor.heldSettings().ratio == std::numeric_limits<double>::infinity());
 }
 
 TEST_CASE ("A state of another plugin's type changes nothing")

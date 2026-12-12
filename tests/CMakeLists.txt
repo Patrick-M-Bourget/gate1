@@ -10,6 +10,7 @@ include(Catch)
 
 # One source per line, sorted, so tickets adding tests in parallel merge cleanly.
 add_executable(gate1_engine_tests
+    engine/GateTest.cpp
     engine/OutputGainTest.cpp
     engine/RealtimeSafetyTest.cpp
 )
@@ -38,6 +39,7 @@ if(GATE1_BUILD_PLUGIN)
     # Host-level checks drive the Plugin Shell the way a host does. One source per line, as above.
     add_executable(gate1_plugin_tests
         plugin/EditorTest.cpp
+        plugin/SidechainTest.cpp
         plugin/StateTest.cpp
     )
     # plugkit-ui's headers, not its sources, which compile into the plugin target alone.
