@@ -15,8 +15,9 @@
 // "Show advanced" opens the advanced row above the main row, every other control in three groups: Timing (the trims
 // Gate Attack Trim, Gate Hold Trim and Gate Release Trim, each nudging its time up or down from wherever Character
 // sets it and reading the time that results), Key filter (the key's Low cut and High cut with their switches, Key
-// Listen and Detection Source) and Detection (Gate Ratio, Gate Knee, Hysteresis, Gate Lookahead with its switch).
-// Character keeps its meaning whatever the trims do: it never reads anything but where it sits.
+// Listen, Detection Source and Key Filter Slope, 12, 24 or 48 dB/oct for both cuts) and Detection (Gate Ratio, Gate Knee, Hysteresis, Gate Lookahead with its switch).
+// Character keeps its meaning whatever the trims do: it never reads anything but where it sits. Whether the advanced
+// row is open is saved with the session, so a project reopens as it was left.
 
 #include "PluginProcessor.h"
 #include "plugkit/ui/EditorTick.h"
@@ -332,6 +333,7 @@ public:
     LabelledKnob& advancedKnob (const juce::String& parameterId);
     SegmentedSwitch& gateModeSwitch() { return gateMode; }
     SegmentedSwitch& detectionSourceSwitch() { return detectionSource; }
+    SegmentedSwitch& keyFilterSlopeSwitch() { return keyFilterSlope; }
     staple::IconButton& lookaheadButton() { return lookaheadOn; }
     staple::IconButton& keyHighPassButton() { return keyHighPass; }
     staple::IconButton& keyLowPassButton() { return keyLowPass; }
@@ -367,7 +369,7 @@ private:
     plugkit::ui::MeterLabel outputLabel { "Out" };
     ControlSlab slab;
 
-    SegmentedSwitch gateMode, detectionSource;
+    SegmentedSwitch gateMode, detectionSource, keyFilterSlope;
     HeroControl thresholdHero, depthHero, characterHero;
     juce::SliderParameterAttachment thresholdAttachment, depthAttachment, characterAttachment;
     PillButton expand { "Show advanced" };

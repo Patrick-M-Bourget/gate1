@@ -102,11 +102,14 @@ TEST_CASE ("Picking a Gate Source puts Character in the middle of its path and t
     Editor host;
     host.set (ids::characterId, 0.1f);
     host.set (ids::holdTrimId, 0.5f);
+    host.set (ids::keyFilterSlopeId, 2.0f);
     host.processor.chooseSource (gate1::Source::bass);
     host.settle();
     CHECK_THAT (host.value (ids::characterId), WithinAbs (gate1::defaultCharacter, 1e-6));
     CHECK_THAT (host.value (ids::holdTrimId), WithinAbs (0.0, 1e-6));
     CHECK_THAT (host.processor.heldSettings().holdMs, WithinAbs (gate1::timingAt (gate1::Source::bass, gate1::defaultCharacter).holdMs, 1e-9));
+    // Each Source's key filters are tuned at 12 dB/oct, so a pick sets Key Filter Slope back there.
+    CHECK_THAT (host.processor.heldSettings().keyFilterSlope, WithinAbs (12.0, 1e-9));
 }
 
 TEST_CASE ("Each Gate Source's Character path runs from tight to natural through its knots, every time only ever growing")

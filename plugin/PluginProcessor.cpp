@@ -16,6 +16,9 @@ namespace
 {
 
 const juce::Identifier versionProperty { "version" };
+// Whether the editor's advanced row is open, saved with the session (the view's, so in no Preset or A/B side).
+const juce::Identifier advancedProperty { "advanced" };
+const juce::String advancedOpen { "open" }, advancedClosed { "closed" };
 
 // Brings a saved state, or a Preset, from an older version up to stateVersion, one version at a time.
 void migrate (juce::ValueTree& state)
@@ -146,7 +149,9 @@ juce::AudioProcessorEditor* PluginProcessor::createEditor()
 
 void PluginProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    if (const auto xml = sessionState.saved().createXml())
+    auto state = sessionState.saved();
+    state.setProperty (advancedProperty, expandedView() ? advancedOpen : advancedClosed, nullptr);
+    if (const auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
 
@@ -155,7 +160,11 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
     const auto xml = getXmlFromBinary (data, sizeInBytes);
     if (xml == nullptr || ! xml->hasTagName (parameters.state.getType()))
         return;
-    sessionState.restore (juce::ValueTree::fromXml (*xml));
+    // A session saved before the advanced row was saved, or by a host that dropped it, opens closed.
+    sessionState.restore (juce::ValueTree::fromXml (*xml), [this] (juce::ValueTree& state) {
+        setExpandedView (state.getProperty (advancedProperty).toString() == advancedOpen);
+        state.removeProperty (advancedProperty, nullptr);
+    });
     // The Clip Lights belong to the playing, not the session: a restored one starts with them out.
     clearClipLights();
     // A restore that moved Gate Lookahead On has told the listener; one that didn't changes nothing.
@@ -180,6 +189,8 @@ void PluginProcessor::chooseSource (Source source)
         { parameters::keyHighPassId, s.keyHighPassHz },
         { parameters::keyLowPassOnId, s.keyLowPassOn ? 1.0 : 0.0 },
         { parameters::keyLowPassId, s.keyLowPassHz },
+        // Each Source's key filters are tuned at the gentlest Key Filter Slope, 12 dB/oct.
+        { parameters::keyFilterSlopeId, 0.0 },
         { parameters::lookaheadOnId, 0.0 },
     };
     std::vector<plugkit::ui::NewValue> values;

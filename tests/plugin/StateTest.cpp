@@ -45,7 +45,8 @@ TEST_CASE ("A saved session restores every parameter in a new instance")
         { ids::hysteresisId, 3.5f },
         { ids::lookaheadOnId, 1.0f },      { ids::lookaheadId, 4.5f },       { ids::detectionSourceId, 1.0f },
         { ids::keyHighPassOnId, 1.0f },    { ids::keyHighPassId, 180.0f },   { ids::keyLowPassOnId, 1.0f },
-        { ids::keyLowPassId, 6000.0f },    { ids::outputGainId, -7.5f },     { ids::globalBypassId, 1.0f },
+        { ids::keyLowPassId, 6000.0f },    { ids::keyFilterSlopeId, 2.0f },  { ids::outputGainId, -7.5f },
+        { ids::globalBypassId, 1.0f },
     };
     host::TemporaryProcessor saved;
     for (const auto& [id, plain] : values)
@@ -62,6 +63,51 @@ TEST_CASE ("A saved session restores every parameter in a new instance")
     }
     // Every host parameter is in the list above.
     CHECK (restored.getParameters().size() == static_cast<int> (std::size (values)));
+}
+
+TEST_CASE ("A saved session reopens with the advanced row as it was left, and an older one with it closed")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const auto roundTrip = [] (bool open) {
+        host::TemporaryProcessor saved;
+        saved.setExpandedView (open);
+        juce::MemoryBlock state;
+        saved.getStateInformation (state);
+        host::TemporaryProcessor restored;
+        restored.setExpandedView (! open);
+        restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+        return restored.expandedView();
+    };
+    CHECK (roundTrip (true));
+    CHECK_FALSE (roundTrip (false));
+
+    // A session saved before the advanced row was saved has no such property: it opens closed.
+    host::TemporaryProcessor saved;
+    saved.setExpandedView (true);
+    juce::MemoryBlock state;
+    saved.getStateInformation (state);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), static_cast<int> (state.getSize()));
+    REQUIRE (xml != nullptr);
+    REQUIRE (xml->hasAttribute ("advanced"));
+    xml->removeAttribute ("advanced");
+    juce::MemoryBlock older;
+    juce::AudioProcessor::copyXmlToBinary (*xml, older);
+    host::TemporaryProcessor restored;
+    restored.setExpandedView (true);
+    restored.setStateInformation (older.getData(), static_cast<int> (older.getSize()));
+    CHECK_FALSE (restored.expandedView());
+}
+
+TEST_CASE ("Whether the advanced row is open is in no Preset, and loading one leaves it")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    host::TemporaryProcessor processor;
+    processor.setExpandedView (true);
+    const auto preset = processor.session().presetState();
+    CHECK_FALSE (preset.hasProperty ("advanced"));
+    processor.setExpandedView (false);
+    REQUIRE (processor.session().loadPreset (preset, "Mine"));
+    CHECK_FALSE (processor.expandedView());
 }
 
 TEST_CASE ("Gate Ratio reaches the hard gate exactly, and reads and writes it as infinity")
