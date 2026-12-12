@@ -205,11 +205,11 @@ void TimingInset::paint (juce::Graphics& g)
         const auto which = static_cast<Handle> (i);
         const juce::Rectangle<float> caption { plot.getX() + static_cast<float> (i) * third, plot.getBottom() + 6.0f, third, 13.0f };
         const bool lit = hovered == which || dragging == which;
-        g.setFont (staple::labelFont().withExtraKerningFactor (size::capsTracking));
-        g.setColour (lit ? colour::text1 : colour::text3);
-        g.drawText (juce::String (timingNames[i]).toUpperCase(), caption, juce::Justification::centred, false);
-        g.setFont (staple::font (size::fs2, staple::Weight::semiBold));
-        g.setColour (colour::curveMain);
+        g.setFont (staple::readoutLabelFont());
+        g.setColour (lit ? colour::text1 : staple::tokens::readout::label);
+        g.drawText (timingNames[i], caption, juce::Justification::centred, false);
+        g.setFont (staple::readoutValueFont());
+        g.setColour (staple::tokens::readout::value);
         g.drawText (timeText (shownMs[i]), caption.translated (0.0f, 13.0f), juce::Justification::centred,
                     false);
     }
@@ -563,13 +563,13 @@ void Body::paintOverChildren (juce::Graphics& g)
     g.setColour (colour::curveMain.withAlpha (0.8f));
     for (const auto& [name, r] : groups)
         g.drawText (name.toUpperCase(), r.withHeight (captionHeight), juce::Justification::centredLeft, false);
-    // Detection Source's label, just over its switch.
-    g.setFont (staple::capsLabelFont());
-    g.setColour (colour::text2);
-    g.drawText ("KEY", juce::Rectangle<int> (detectionSource.getX(), detectionSource.getY() - keyLabelHeight - 2, detectionSource.getWidth(), keyLabelHeight),
+    // Detection Source's label, just over its switch, in the readouts' look.
+    g.setFont (staple::readoutLabelFont());
+    g.setColour (staple::tokens::readout::label);
+    g.drawText ("Key", juce::Rectangle<int> (detectionSource.getX(), detectionSource.getY() - keyLabelHeight - 2, detectionSource.getWidth(), keyLabelHeight),
                 juce::Justification::centred, false);
     // Key Filter Slope's label, just over its switch.
-    g.drawText ("SLOPE", juce::Rectangle<int> (keyFilterSlope.getX(), keyFilterSlope.getY() - keyLabelHeight - 2, keyFilterSlope.getWidth(), keyLabelHeight),
+    g.drawText ("Slope", juce::Rectangle<int> (keyFilterSlope.getX(), keyFilterSlope.getY() - keyLabelHeight - 2, keyFilterSlope.getWidth(), keyLabelHeight),
                 juce::Justification::centred, false);
 }
 
