@@ -1,4 +1,5 @@
-// The Factory Presets (presets/factory, the spec's Factory presets): each loads and sets every host parameter it
+// The Factory Presets (presets/factory, the spec's Factory presets, with Guitar – High Gain and Bass – Noise added for
+// guitar and bass noise gating): each loads and sets every host parameter it
 // names to the value it holds, and every other one to its default, so loading one never leaves a setting behind.
 
 #include "Parameters.h"
@@ -49,7 +50,7 @@ void moveEverything (juce::AudioProcessor& processor)
 
 } // namespace
 
-TEST_CASE ("The spec's eight Factory Presets are bundled, named Category – Name but Default")
+TEST_CASE ("The ten Factory Presets are bundled, named Category – Name but Default")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
     host::TemporaryProcessor processor;
@@ -59,6 +60,8 @@ TEST_CASE ("The spec's eight Factory Presets are bundled, named Category – Nam
     names.sort (false);
     const auto dash = juce::String::fromUTF8 (" \xe2\x80\x93 ");
     juce::StringArray expected { "Default",
+                                 "Bass" + dash + "Noise",
+                                 "Guitar" + dash + "High Gain",
                                  "Drums" + dash + "Kick",
                                  "Drums" + dash + "Snare",
                                  "Drums" + dash + "Toms",
@@ -76,7 +79,7 @@ TEST_CASE ("Every Factory Preset loads and restores each parameter exactly, and 
     host::TemporaryProcessor processor;
     auto& session = processor.session();
     const auto factory = session.presetLibrary().factoryPresets();
-    REQUIRE (factory.size() == 8);
+    REQUIRE (factory.size() == 10);
     for (const auto& preset : factory)
     {
         CAPTURE (preset.name);
@@ -134,5 +137,31 @@ TEST_CASE ("Duck Under Voice ducks on the Sidechain, and the drum Presets that s
         const bool lookahead = preset.name == "Drums" + dash + "Kick" || preset.name == "Drums" + dash + "Snare";
         CHECK (processor.getLatencySamples() == (lookahead ? 480 : 0));
         processor.releaseResources();
+    }
+}
+
+TEST_CASE ("The guitar and bass noise gates close fully and fast on the noise between notes, without chattering")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    host::TemporaryProcessor processor;
+    auto& session = processor.session();
+    const auto dash = juce::String::fromUTF8 (" \xe2\x80\x93 ");
+    for (const auto* name : { "Guitar", "Bass" })
+    {
+        const auto wanted = juce::String (name) + dash + "Noise";
+        CAPTURE (wanted);
+        bool found = false;
+        for (const auto& preset : session.presetLibrary().factoryPresets())
+            if (preset.name == wanted)
+            {
+                found = true;
+                REQUIRE (session.loadPreset (preset.preset, preset.name));
+            }
+        REQUIRE (found);
+        // A noise gate: the Gate's full ratio, at least 60 dB of Range, Hysteresis over the default against chatter.
+        CHECK (std::isinf (plainValue (*parameter (processor, ids::ratioId))));
+        CHECK (plainValue (*parameter (processor, ids::rangeId)) >= 60.0f);
+        CHECK (plainValue (*parameter (processor, ids::hysteresisId)) > 6.0f);
+        CHECK (plainValue (*parameter (processor, ids::lookaheadOnId)) < 0.5f); // no latency on a live instrument
     }
 }
