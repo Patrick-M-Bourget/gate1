@@ -1,5 +1,6 @@
-// The editor's body: the controls on every host parameter, Gate Ratio and Gate Knee dimmed in Duck, the expanded view,
-// Key Listen, and the meters and graph following what the Gate does (the spec's Controls and Display and meters).
+// The editor's body: the controls on every host parameter, the Gate Mode and Detection Source switches, the draggable
+// Gate Threshold line, Gate Ratio and Gate Knee dimmed in Duck, the expanded view, Key Listen, the Gate's state in the
+// graph's corner, and the meters and graph following what the Gate does (the spec's Controls and Display and meters).
 
 #include "Parameters.h"
 #include "PluginEditor.h"
@@ -129,7 +130,9 @@ TEST_CASE ("The expanded view shows Gate Knee, Hysteresis and Gate Lookahead, an
     CHECK_FALSE (body.isExpanded());
     for (const auto* id : { ids::kneeId, ids::hysteresisId, ids::lookaheadId })
         CHECK_FALSE (body.knob (id).isShowing());
-    CHECK_FALSE (body.lookaheadChip().isShowing());
+    CHECK_FALSE (body.lookaheadButton().isShowing());
+    const auto mainRowTop = body.getLocalArea (&body.knob (ids::thresholdId), body.knob (ids::thresholdId).getLocalBounds()).getY();
+    const auto slabTop = body.controlSlab().getY();
 
     click (body.expandButton());
     host.settle();
@@ -138,16 +141,23 @@ TEST_CASE ("The expanded view shows Gate Knee, Hysteresis and Gate Lookahead, an
     {
         CAPTURE (id);
         CHECK (body.knob (id).isShowing());
-        // Inside the body, under the main row's knobs.
-        CHECK (body.getLocalBounds().contains (body.getLocalArea (&body.knob (id), body.knob (id).getLocalBounds())));
-        CHECK (body.getLocalArea (&body.knob (id), body.knob (id).getLocalBounds()).getY()
-               > body.getLocalArea (&body.knob (ids::thresholdId), body.knob (ids::thresholdId).getLocalBounds()).getBottom());
+        // On the slab, in a row above the main row's knobs: the slab grows upwards and the main row stays put.
+        const auto area = body.getLocalArea (&body.knob (id), body.knob (id).getLocalBounds());
+        CHECK (body.controlSlab().getBounds().contains (area));
+        CHECK (area.getBottom() < body.getLocalArea (&body.knob (ids::thresholdId), body.knob (ids::thresholdId).getLocalBounds()).getY());
     }
-    CHECK (body.lookaheadChip().isShowing());
-    CHECK (body.lookaheadChip().getButtonText() == "Lookahead Off");
+    CHECK (body.getLocalArea (&body.knob (ids::thresholdId), body.knob (ids::thresholdId).getLocalBounds()).getY() == mainRowTop);
+    CHECK (body.controlSlab().getY() < slabTop);
+    CHECK (body.lookaheadButton().isShowing());
+    CHECK_FALSE (body.lookaheadButton().getToggleState());
     host.set (ids::lookaheadOnId, 1.0f);
-    host.settleUntil ([&] { return body.lookaheadChip().getButtonText() == "Lookahead On"; });
-    CHECK (body.lookaheadChip().getButtonText() == "Lookahead On");
+    host.settleUntil ([&] { return body.lookaheadButton().getToggleState() && body.knob (ids::lookaheadId).isEnabled(); });
+    CHECK (body.lookaheadButton().getToggleState());
+    // Gate Lookahead's knob is dim while its switch is off.
+    CHECK (body.knob (ids::lookaheadId).isEnabled());
+    click (body.lookaheadButton());
+    host.settleUntil ([&] { return host.value (ids::lookaheadOnId) < 0.5f && ! body.knob (ids::lookaheadId).isEnabled(); });
+    CHECK_FALSE (body.knob (ids::lookaheadId).isEnabled());
 
     host.editor.reset (host.processor.createEditor());
     host.editor->addToDesktop (0);
@@ -186,6 +196,94 @@ TEST_CASE ("The Threshold line sits at Gate Threshold on the graph's scale")
     CHECK_FALSE (line.position().has_value());
 }
 
+TEST_CASE ("The Gate Mode and Detection Source switches pick their choice in one click, one undo step")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    auto& mode = body.gateModeSwitch();
+    CHECK (mode.chosen() == 0);
+    CHECK (mode.segment (0).getToggleState());
+    CHECK (mode.segment (1).getTitle() == "Duck");
+    const int steps = host.processor.session().editHistory().undoSteps();
+    click (mode.segment (1));
+    host.settleUntil ([&] { return host.value (ids::gateModeId) > 0.5f; });
+    CHECK (host.value (ids::gateModeId) > 0.5f);
+    CHECK (mode.chosen() == 1);
+    CHECK (mode.segment (1).getToggleState());
+    CHECK_FALSE (mode.segment (0).getToggleState());
+    CHECK (host.processor.session().editHistory().undoSteps() == steps + 1);
+    // And it follows the host.
+    host.set (ids::detectionSourceId, 1.0f);
+    host.settleUntil ([&] { return body.detectionSourceSwitch().chosen() == 1; });
+    CHECK (body.detectionSourceSwitch().segment (1).getToggleState());
+}
+
+TEST_CASE ("Dragging the Threshold line moves Gate Threshold, one undo step, and a double-click resets it")
+{
+    Editor host;
+    auto& line = bodyOf (host).thresholdLine();
+    REQUIRE (line.getHeight() > 100);
+    const float y = *line.position() * static_cast<float> (line.getHeight());
+    const float x = static_cast<float> (line.getWidth()) * 0.6f;
+    // It takes the mouse on the line and its pill only, so the rest of the graph stays clickable.
+    CHECK (line.hitTest (juce::roundToInt (x), juce::roundToInt (y)));
+    CHECK_FALSE (line.hitTest (juce::roundToInt (x), juce::roundToInt (y) + 40));
+    CHECK (line.pillBounds().getCentreY() > y - 1.0f);
+    CHECK (line.pillBounds().getCentreY() < y + 1.0f);
+
+    const int steps = host.processor.session().editHistory().undoSteps();
+    const juce::Point<float> from { x, y };
+    // Up by a sixth of the height: 10 dB on the 60 dB scale.
+    const juce::Point<float> to { x, y - static_cast<float> (line.getHeight()) / 6.0f };
+    line.mouseDown (harness::mouseEvent (line, from, juce::ModifierKeys::leftButtonModifier, from));
+    line.mouseDrag (harness::mouseEvent (line, to, juce::ModifierKeys::leftButtonModifier, from));
+    line.mouseUp (harness::mouseEvent (line, to, {}, from));
+    host.settle();
+    CHECK_THAT (host.value (ids::thresholdId), WithinAbs (-30.0, 0.2));
+    CHECK (host.processor.session().editHistory().undoSteps() == steps + 1);
+
+    line.mouseDoubleClick (harness::mouseEvent (line, to, juce::ModifierKeys::leftButtonModifier, to));
+    host.settle();
+    CHECK_THAT (host.value (ids::thresholdId), WithinAbs (-40.0, 1e-3));
+}
+
+TEST_CASE ("The graph's corner reads what the Gate is doing")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    CHECK (body.stateText() == "Open");
+    host.set (ids::releaseId, 5.0f);
+    play (host, 0.001, 0.5); // -60 dB, under Gate Threshold
+    host.settleUntil ([&] { return body.stateText() == "Closed"; });
+    CHECK (body.stateText() == "Closed");
+    host.set (ids::gateModeId, 1.0f);
+    host.settleUntil ([&] { return body.stateText() == "Ducking"; });
+    CHECK (body.stateText() == "Ducking");
+    host.set (ids::globalBypassId, 1.0f);
+    host.settleUntil ([&] { return body.stateText() == "Bypassed"; });
+    CHECK (body.stateText() == "Bypassed");
+}
+
+TEST_CASE ("The slab lets clicks through to its controls, and sits inside the body")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    auto& slab = body.controlSlab();
+    CHECK (body.getLocalBounds().contains (slab.getBounds()));
+    // Every control on the slab is inside it.
+    for (const auto* id : { ids::thresholdId, ids::rangeId, ids::ratioId, ids::attackId, ids::holdId, ids::releaseId,
+                            ids::keyHighPassId, ids::keyLowPassId })
+    {
+        CAPTURE (id);
+        CHECK (slab.getBounds().contains (body.getLocalArea (&body.knob (id), body.knob (id).getLocalBounds())));
+    }
+    for (juce::Component* c : { static_cast<juce::Component*> (&body.gateModeSwitch()), static_cast<juce::Component*> (&body.detectionSourceSwitch()),
+                                static_cast<juce::Component*> (&body.keyListenButton()) })
+        CHECK (slab.getBounds().contains (c->getBounds()));
+    const auto centre = body.getLocalArea (&body.knob (ids::attackId), body.knob (ids::attackId).getLocalBounds()).getCentre();
+    CHECK (body.getComponentAt (centre) != &slab);
+}
+
 TEST_CASE ("The Gain Reduction meter and the graph follow the Gate as it closes")
 {
     Editor host;
@@ -222,7 +320,7 @@ TEST_CASE ("The Output Meter reads the output after Output Gain, and a restored 
     CHECK_FALSE (host.processor.isClipLit (1));
 }
 
-TEST_CASE ("The editor's snapshots, for check.sh screens: the main view, and the expanded view in Duck with the Gate closing")
+TEST_CASE ("The editor's snapshots, for check.sh screens: the main view, and the expanded view in Duck with the Gate ducking")
 {
     Editor host;
     host.settleAnimations();
@@ -230,7 +328,7 @@ TEST_CASE ("The editor's snapshots, for check.sh screens: the main view, and the
     auto& body = bodyOf (host);
     body.setExpanded (true);
     host.set (ids::gateModeId, 1.0f);
-    play (host, 0.001, 0.5);
+    playHits (host, 4.0); // each hit over Gate Threshold ducks it by Gate Range
     host.settleUntil ([&] { return ! body.knob (ids::ratioId).isEnabled() && body.levelGraph().recordsTaken() > 0; });
     host.settleAnimations();
     harness::writeSnapshot (*host.editor, "editor-expanded-duck");

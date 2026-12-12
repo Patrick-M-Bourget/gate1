@@ -5,7 +5,7 @@ An audio effect plugin (VST3, AU, AAX, CLAP and Standalone) built on [plugkit](h
 ## Layout
 
 - `engine/`: the DSP Engine, plain C++ with no JUCE (the `engine_has_no_juce` test checks it). It is plugkit's Gate with its Key filters, Key Listen, Output Gain and Global Bypass.
-- `plugin/`: the Plugin Shell. The host parameters (`Parameters.*`), the processor with its Session (Presets, A/B Compare, undo and redo), and the editor on plugkit's Editor Shell. Its body (`Body.*`) holds the Level and Gain Reduction Graph with the Gate Threshold line, the Gate Gain Reduction and Output meters, the Gate and Key controls and the Expanded View; its footer holds the Output readout and the UI Scale menu.
+- `plugin/`: the Plugin Shell. The host parameters (`Parameters.*`), the processor with its Session (Presets, A/B Compare, undo and redo), and the editor on plugkit's Editor Shell. Its body (`Body.*`) is laid out as eq1's: the Level and Gain Reduction Graph with the draggable Gate Threshold line fills the window, the Gate Gain Reduction and Output meters sit at its right, and the controls sit on one floating slab at the bottom (Level, Time and Key groups, with the Expanded View's row); its footer holds the Output readout and the UI Scale menu.
 - `presets/factory/`: the Factory Presets, bundled into the plugin.
 - `tests/`: the Engine tests, the Plugin Shell tests on plugkit's editor harness, and the host check that plugkit's `validate` stage runs on the built VST3 and AU (every main and Sidechain layout keys the Gate).
 

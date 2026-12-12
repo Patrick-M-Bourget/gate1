@@ -59,8 +59,8 @@ TEST_CASE ("Cmd-B toggles Global Bypass, as one undo step")
     auto& editor = dynamic_cast<gate1::PluginEditor&> (*host.editor);
     const int steps = host.processor.session().editHistory().undoSteps();
     CHECK (editor.keyPressed (juce::KeyPress ('b', juce::ModifierKeys::commandModifier, 0)));
-    CHECK (host.value (gate1::parameters::globalBypassId) == 1.0f);
+    CHECK (host.value (gate1::parameters::globalBypassId) > 0.5f);
     CHECK (host.processor.session().editHistory().undoSteps() == steps + 1);
     CHECK (editor.keyPressed (juce::KeyPress ('b', juce::ModifierKeys::commandModifier, 0)));
-    CHECK (host.value (gate1::parameters::globalBypassId) == 0.0f);
+    CHECK (host.value (gate1::parameters::globalBypassId) < 0.5f);
 }
