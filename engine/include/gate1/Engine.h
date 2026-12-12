@@ -1,36 +1,70 @@
 #pragma once
 
-// gate1's DSP Engine: plain C++, with no JUCE (tests/engine/NoJuce.cmake checks it). It starts as Output Gain alone,
-// gliding to each new level (plugkit's Smoother), and Global Bypass. The Plugin Shell (plugin/) owns one, and feeds
-// it its Settings and its audio on the audio thread.
+// gate1's DSP Engine: plain C++, with no JUCE (tests/engine/NoJuce.cmake checks it). The audio goes through plugkit's
+// Gate (plugkit/Gate.h), then Key Listen, then Output Gain, gliding to each new level (plugkit's Smoother), with Global
+// Bypass over all three. The Plugin Shell (plugin/) owns one, and feeds it its Settings, its audio and its Sidechain on
+// the audio thread.
+//
+// The Gate keeps its own detection stage, which it doesn't share, so Key Listen hears the key through a second
+// detection stage of plugkit's, given the same Detection Source and key filters: the Gate's detection signal, sample
+// for sample. With Gate Lookahead on, what Key Listen plays is delayed as the audio is, so it stays in time.
 
 #include "gate1/Settings.h"
 
+#include "plugkit/AudioBlock.h"
+#include "plugkit/DelayLine.h"
+#include "plugkit/Detection.h"
+#include "plugkit/Gate.h"
 #include "plugkit/Smoother.h"
+
+#include <cstddef>
+#include <vector>
 
 namespace gate1
 {
 
+using plugkit::AudioBlock;
+using plugkit::ConstAudioBlock;
+
 class Engine
 {
 public:
-    // Before the first block, and whenever the sample rate or the most samples a block holds changes. Allocates
-    // nothing that process() needs to allocate later. The gain jumps to the current settings' level.
+    // Before the first block, and whenever the sample rate, the most samples a block holds, or the main channels (1
+    // or 2) change. Allocates whatever process() needs. Everything jumps to the current settings.
     void prepare (double sampleRate, int maximumBlockSize, int numChannels);
 
     // The settings for the next block onward. Audio thread; allocates nothing.
     void setSettings (const Settings& settings);
     const Settings& settings() const { return current; }
 
-    // Plays numSamples of numChannels channels in place. Audio thread; allocates nothing.
-    void process (float* const* channels, int numChannels, int numSamples);
+    // Plays main in place, listening to the Sidechain's block (or none), which holds as many samples and 1 or 2
+    // channels. Audio thread; allocates nothing.
+    void process (AudioBlock main, const ConstAudioBlock* sidechain);
+
+    // The delay on the audio, in samples: the Lookahead budget while Gate Lookahead is on, else 0. It follows the
+    // settings handed over and is the same as latencySamples() in Settings.h at the prepared sample rate.
+    int latencySamples() const { return gate.latencySamples(); }
 
 private:
+    // The Gate's settings and its Detection EQ, from the current settings.
+    plugkit::dynamics::GateSettings gateSettings() const;
+    plugkit::dynamics::DetectionEq keyFilters() const;
+    // Hands the current settings to every stage, at once with snap.
+    void apply (bool snap);
+    // A piece of at most a run, from the run grid's runPosition.
+    void processPiece (AudioBlock main, const ConstAudioBlock* sidechain);
     // The gain the current settings ask for: Output Gain's, or unity under Global Bypass.
     double targetGain() const;
 
     Settings current;
+    plugkit::dynamics::GateStage gate;
+    plugkit::dynamics::DetectionStage key; // what Key Listen plays: the Gate's detection signal
+    plugkit::DelayLine keyDelay;           // delays it as Gate Lookahead delays the audio
+    plugkit::Smoother listenShare;         // 0 plays the audio, 1 the key
     plugkit::Smoother gain;
+    std::vector<std::vector<float>> heard; // per main channel, a run of the key as Key Listen plays it
+    std::vector<float*> heardPointers;
+    int runPosition = 0;
 };
 
 } // namespace gate1

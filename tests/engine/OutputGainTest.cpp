@@ -21,7 +21,7 @@ float playOnes (gate1::Engine& engine, int blocks, int blockSize = 512)
         left.assign (static_cast<size_t> (blockSize), 1.0f);
         right.assign (static_cast<size_t> (blockSize), 1.0f);
         float* channels[] = { left.data(), right.data() };
-        engine.process (channels, 2, blockSize);
+        engine.process ({ channels, 2, blockSize }, nullptr);
     }
     return left.back();
 }
@@ -47,7 +47,7 @@ TEST_CASE ("Output Gain glides to a new level, with no jump")
     engine.setSettings ({ .outputGainDb = 24.0 });
     std::vector<float> samples (512, 1.0f);
     float* channels[] = { samples.data() };
-    engine.process (channels, 1, 512);
+    engine.process ({ channels, 1, 512 }, nullptr);
     CHECK (samples.front() < 1.1f);
     for (size_t i = 1; i < samples.size(); ++i)
         CHECK (samples[i] >= samples[i - 1]);

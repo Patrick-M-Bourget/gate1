@@ -67,23 +67,42 @@ PluginProcessor::PluginProcessor() : PluginProcessor (plugkit::ui::UserSettings:
 PluginProcessor::PluginProcessor (juce::File userSettingsFile, juce::File presetFolder)
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
+                          .withInput ("Sidechain", juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       parameters (*this, nullptr, "gate1", parameters::createLayout()),
       sessionState (*this, parameters, sessionConfig (std::move (userSettingsFile), std::move (presetFolder)))
 {
+    parameters.addParameterListener (parameters::lookaheadOnId, &lookaheadListener);
+}
+
+PluginProcessor::~PluginProcessor()
+{
+    parameters.removeParameterListener (parameters::lookaheadOnId, &lookaheadListener);
 }
 
 void PluginProcessor::prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock)
 {
     engine.prepare (sampleRate, maximumExpectedSamplesPerBlock, getMainBusNumOutputChannels());
     publishedSincePrepare = false;
+    preparedSampleRate = sampleRate;
+    reportLatency();
+}
+
+void PluginProcessor::reportLatency()
+{
+    // Before the first prepareToPlay() there is no sample rate to report a latency at; prepareToPlay() reports it.
+    if (const double sampleRate = preparedSampleRate; sampleRate > 0.0)
+        setLatencySamples (gate1::latencySamples (reader.read().lookaheadOn, sampleRate));
 }
 
 bool PluginProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
-    // Mono and stereo tracks, the same in and out.
+    // Mono and stereo tracks, the same in and out, with a stereo, mono or no Sidechain.
     const auto& main = layouts.getMainOutputChannelSet();
-    return layouts.getMainInputChannelSet() == main && (main == juce::AudioChannelSet::mono() || main == juce::AudioChannelSet::stereo());
+    const auto sidechain = layouts.getChannelSet (true, 1);
+    return layouts.getMainInputChannelSet() == main
+           && (main == juce::AudioChannelSet::mono() || main == juce::AudioChannelSet::stereo())
+           && (sidechain.isDisabled() || sidechain == juce::AudioChannelSet::mono() || sidechain == juce::AudioChannelSet::stereo());
 }
 
 void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -100,8 +119,9 @@ void PluginProcessor::play (juce::AudioBuffer<float>& buffer, bool hostBypassed)
 {
     const plugkit::NoSubnormals noSubnormals;
     // Host Automation arrives on the audio thread, so the Settings are read here, once per block, and handed over
-    // only when they differ from the last. The host's bypass rides along, as Global Bypass.
-    auto settings = reader.read();
+    // only when they differ from the last. Key Listen, held by the editor, rides along, and so does the host's bypass,
+    // as Global Bypass.
+    auto settings = heldSettings();
     settings.globalBypass = settings.globalBypass || hostBypassed;
     if (! publishedSincePrepare || settings != publishedSettings)
     {
@@ -111,7 +131,10 @@ void PluginProcessor::play (juce::AudioBuffer<float>& buffer, bool hostBypassed)
     }
 
     auto main = getBusBuffer (buffer, false, 0);
-    engine.process (main.getArrayOfWritePointers(), main.getNumChannels(), main.getNumSamples());
+    const auto sidechainBuffer = getBusBuffer (buffer, true, 1);
+    const ConstAudioBlock sidechain { sidechainBuffer.getArrayOfReadPointers(), sidechainBuffer.getNumChannels(), sidechainBuffer.getNumSamples() };
+    engine.process ({ main.getArrayOfWritePointers(), main.getNumChannels(), main.getNumSamples() },
+                    sidechain.numChannels > 0 ? &sidechain : nullptr);
 }
 
 juce::AudioProcessorEditor* PluginProcessor::createEditor()
@@ -131,6 +154,8 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (xml == nullptr || ! xml->hasTagName (parameters.state.getType()))
         return;
     sessionState.restore (juce::ValueTree::fromXml (*xml));
+    // A restore that moved Gate Lookahead On has told the listener; one that didn't changes nothing.
+    reportLatency();
 }
 
 } // namespace gate1
