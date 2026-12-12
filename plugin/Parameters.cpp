@@ -149,6 +149,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                 floatParameter (keyHighPassId, "Key High-Pass Frequency", logRange (ranges::keyHighPass), defaults.keyHighPassHz, withText (1, "Hz")),
                 onOff (keyLowPassOnId, "Key Low-Pass", defaults.keyLowPassOn),
                 floatParameter (keyLowPassId, "Key Low-Pass Frequency", logRange (ranges::keyLowPass), defaults.keyLowPassHz, withText (1, "Hz")),
+                // The choices are keyFilterSlopes', in their order, which sessions save by index: it never changes.
+                std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { keyFilterSlopeId, 1 },
+                                                              "Key Filter Slope",
+                                                              juce::StringArray { "12", "24", "48" },
+                                                              0,
+                                                              juce::AudioParameterChoiceAttributes().withLabel ("dB/oct")),
                 floatParameter (outputGainId, "Output Gain", linearRange (ranges::outputGain), defaults.outputGainDb, withText (2, "dB")),
                 onOff (globalBypassId, "Global Bypass", defaults.globalBypass));
     return layout;
@@ -173,6 +179,7 @@ SettingsReader::SettingsReader (juce::AudioProcessorValueTreeState& parameters)
       keyHighPass (parameters.getRawParameterValue (keyHighPassId)),
       keyLowPassOn (parameters.getRawParameterValue (keyLowPassOnId)),
       keyLowPass (parameters.getRawParameterValue (keyLowPassId)),
+      keyFilterSlope (parameters.getRawParameterValue (keyFilterSlopeId)),
       outputGain (parameters.getRawParameterValue (outputGainId)),
       globalBypass (parameters.getRawParameterValue (globalBypassId))
 {
@@ -207,6 +214,7 @@ Settings SettingsReader::read() const
              .keyHighPassHz = plain (keyHighPass),
              .keyLowPassOn = on (keyLowPassOn),
              .keyLowPassHz = plain (keyLowPass),
+             .keyFilterSlope = parameterRanges::keyFilterSlopes[static_cast<std::size_t> (std::clamp (choice (keyFilterSlope), 0, 2))],
              .outputGainDb = plain (outputGain),
              .globalBypass = on (globalBypass) };
 }

@@ -291,6 +291,62 @@ TEST_CASE ("The key filters shape what the Gate hears, and leave the audio alone
     }
 }
 
+TEST_CASE ("Key Filter Slope steepens both key filters: two octaves out, 12 dB/oct takes off 24 dB, 24 takes 48, 48 takes 96")
+{
+    // Key Listen plays what the Gate hears, so it shows the filtered key. Butterworth cuts of order n take off
+    // 10 log10 (1 + 4^(2n)) dB two octaves past their frequency.
+    const auto heardDb = [] (double slope, bool highPass) {
+        const double toneHz = highPass ? 250.0 : 4000.0;
+        gate1::Settings settings;
+        if (highPass)
+            settings = { .detectionSource = DetectionSource::External, .keyHighPassOn = true, .keyHighPassHz = 1000.0,
+                         .keyFilterSlope = slope, .keyListen = true };
+        else
+            settings = { .detectionSource = DetectionSource::External, .keyLowPassOn = true, .keyLowPassHz = 1000.0,
+                         .keyFilterSlope = slope, .keyListen = true };
+        auto engineHeld = prepared (settings);
+        auto& engine = *engineHeld;
+        const auto key = sine (1, second, 1.0, toneHz);
+        auto output = constant (2, second, 0.0f);
+        play (engine, output, key);
+        // The last half second, settled: a sine of amplitude a has an RMS of a / sqrt 2.
+        double sum = 0.0;
+        const auto& heard = output[0];
+        for (size_t i = heard.size() / 2; i < heard.size(); ++i)
+            sum += static_cast<double> (heard[i]) * heard[i];
+        const double rms = std::sqrt (sum / static_cast<double> (heard.size() / 2));
+        return 20.0 * std::log10 (rms * std::sqrt (2.0));
+    };
+    for (const bool highPass : { true, false })
+    {
+        CAPTURE (highPass);
+        for (const auto [slope, order] : { std::pair { 12.0, 2 }, std::pair { 24.0, 4 }, std::pair { 48.0, 8 } })
+        {
+            CAPTURE (slope);
+            const double expected = -10.0 * std::log10 (1.0 + std::pow (4.0, 2.0 * order));
+            CHECK (std::abs (heardDb (slope, highPass) - expected) < 0.5);
+        }
+    }
+}
+
+TEST_CASE ("A steeper Key Filter Slope lets the Gate ignore a bleed the gentle one lets through")
+{
+    // A loud 400 Hz bleed in the key, an octave and a third under the Key High-Pass at 1 kHz, on a quiet track under
+    // Gate Threshold: at 12 dB/oct the bleed still reaches Gate Threshold and opens the Gate; at 48 it is far under, and
+    // the Gate closes by Gate Range.
+    const auto key = sine (1, second, 0.5, 400.0);
+    const auto played = [&key] (double slope) {
+        auto engineHeld = prepared ({ .thresholdDb = -40.0, .detectionSource = DetectionSource::External, .keyHighPassOn = true,
+                                      .keyHighPassHz = 1000.0, .keyFilterSlope = slope });
+        auto& engine = *engineHeld;
+        auto output = constant (2, second, 0.001f);
+        play (engine, output, key);
+        return output[0].back();
+    };
+    CHECK (std::abs (played (12.0) - 0.001f) < 1.0e-9f); // open: the audio as it came
+    CHECK_THAT (played (48.0), WithinRel (0.001f * 0.01f, 1.0e-3f));
+}
+
 TEST_CASE ("The Engine plays the same however the host cuts its blocks")
 {
     const gate1::Settings settings { .thresholdDb = -20.0, .ratio = 3.0, .kneeDb = 6.0, .lookaheadOn = true };

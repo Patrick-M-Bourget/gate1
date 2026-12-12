@@ -195,6 +195,11 @@ TEST_CASE ("Show advanced opens the advanced row above the main row, and it stay
     CHECK (body.expandButton().getButtonText() == "Hide advanced");
     CHECK (body.detectionSourceSwitch().isShowing());
     CHECK (body.controlSlab().getBounds().contains (body.detectionSourceSwitch().getBounds()));
+    // Key Filter Slope sits under Detection Source, in the Key filter group, on the slab.
+    CHECK (body.keyFilterSlopeSwitch().isShowing());
+    CHECK (body.controlSlab().getBounds().contains (body.keyFilterSlopeSwitch().getBounds()));
+    CHECK (body.keyFilterSlopeSwitch().getY() >= body.detectionSourceSwitch().getBottom());
+    CHECK (body.keyFilterSlopeSwitch().getBounds().getHorizontalRange().intersects (body.detectionSourceSwitch().getBounds().getHorizontalRange()));
     for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::kneeId, ids::hysteresisId, ids::lookaheadId })
     {
         CAPTURE (id);
@@ -276,6 +281,48 @@ TEST_CASE ("The Gate Mode and Detection Source switches pick their choice in one
     host.set (ids::detectionSourceId, 1.0f);
     host.settleUntil ([&] { return body.detectionSourceSwitch().chosen() == 1; });
     CHECK (body.detectionSourceSwitch().segment (1).getToggleState());
+}
+
+TEST_CASE ("The Key Filter Slope switch picks 12, 24 or 48 dB/oct for both key filters, one undo step")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    body.setExpanded (true);
+    host.settle();
+    auto& slope = body.keyFilterSlopeSwitch();
+    CHECK (slope.chosen() == 0);
+    CHECK (slope.segment (2).getTitle() == "48");
+    CHECK (slope.segment (1).getTooltip() == "Key filter slope: 24 dB/oct");
+    const int steps = host.processor.session().editHistory().undoSteps();
+    click (slope.segment (2));
+    host.settleUntil ([&] { return host.processor.heldSettings().keyFilterSlope > 40.0; });
+    CHECK (juce::exactlyEqual (host.processor.heldSettings().keyFilterSlope, 48.0));
+    CHECK (host.processor.session().editHistory().undoSteps() == steps + 1);
+    // The host reads it with its unit.
+    auto* parameter = host.processor.parameterState().getParameter (ids::keyFilterSlopeId);
+    REQUIRE (parameter != nullptr);
+    CHECK (parameter->getLabel() == "dB/oct");
+    CHECK (parameter->getCurrentValueAsText() == "48");
+    host.set (ids::keyFilterSlopeId, 1.0f);
+    host.settleUntil ([&] { return slope.chosen() == 1; });
+    CHECK (slope.segment (1).getToggleState());
+}
+
+TEST_CASE ("A session restored while the editor is open opens or closes the advanced row with it")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    CHECK_FALSE (body.isExpanded());
+    juce::MemoryBlock state;
+    {
+        host::TemporaryProcessor other;
+        other.setExpandedView (true);
+        other.getStateInformation (state);
+    }
+    host.processor.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    host.settleUntil ([&] { return body.isExpanded() && body.knob (ids::kneeId).isShowing(); });
+    CHECK (body.expandButton().getButtonText() == "Hide advanced");
+    CHECK (body.knob (ids::kneeId).isShowing());
 }
 
 TEST_CASE ("Dragging the Threshold line moves Gate Threshold, one undo step, and a double-click resets it")
@@ -394,6 +441,7 @@ TEST_CASE ("The editor's snapshots, for check.sh screens: the main view, and the
     auto& body = bodyOf (host);
     body.setExpanded (true);
     host.set (ids::gateModeId, 1.0f);
+    host.set (ids::keyFilterSlopeId, 1.0f); // 24 dB/oct, so the shot shows a pick away from the default
     playHits (host, 4.0); // each hit over Gate Threshold ducks it by Gate Range
     host.settleUntil ([&] { return ! body.knob (ids::ratioId).isEnabled() && body.levelGraph().recordsTaken() > 0; });
     host.settleAnimations();

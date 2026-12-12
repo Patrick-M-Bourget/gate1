@@ -6,6 +6,7 @@
 #include "plugkit/Detection.h"
 #include "plugkit/Gate.h"
 
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -43,6 +44,8 @@ inline constexpr ParameterRange lookahead { 0.0, 10.0 };
 inline constexpr ParameterRange keyHighPass { 20.0, 4000.0 };
 // The Key Low-Pass's frequency, in Hz.
 inline constexpr ParameterRange keyLowPass { 250.0, 20000.0 };
+// The key filters' slopes, in dB/oct, as Key Filter Slope offers them: both filters take the one picked.
+inline constexpr std::array<double, 3> keyFilterSlopes { 12.0, 24.0, 48.0 };
 // Output Gain, in dB.
 inline constexpr ParameterRange outputGain { -24.0, 24.0 };
 } // namespace parameterRanges
@@ -80,6 +83,8 @@ struct Settings
     double keyHighPassHz = 100.0;
     bool keyLowPassOn = false;
     double keyLowPassHz = 10000.0;
+    // Key Filter Slope: both key filters' slope, in dB/oct (parameterRanges::keyFilterSlopes).
+    double keyFilterSlope = 12.0;
     // Key Listen: plays what the Gate hears in place of the output. Held by the editor, never saved.
     bool keyListen = false;
     // The level the output is moved by, in dB (parameterRanges::outputGain).

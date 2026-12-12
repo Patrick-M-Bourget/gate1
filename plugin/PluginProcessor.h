@@ -98,10 +98,11 @@ public:
     void skipLevels() override { engine.skipLevels(); }
     int levelHistoryCapacity() const override { return engine.levelHistoryCapacity(); }
 
-    // Whether the editor shows its expanded view's row (Gate Knee, Hysteresis, Gate Lookahead). Held here so it stays
-    // while the editor closes and opens again; it is in no session, Preset or A/B side. Message thread.
-    bool expandedView() const { return expanded; }
-    void setExpandedView (bool on) { expanded = on; }
+    // Whether the editor shows its advanced row (Show advanced). Held here so it stays while the editor closes and
+    // opens again, and saved with the session as the view is: in no Preset or A/B side, and no undo step. A restored
+    // session sets it, from any thread; the editor follows it on its tick.
+    bool expandedView() const { return expanded.load(); }
+    void setExpandedView (bool on) { expanded.store (on); }
 
     // Picks a Gate Source: writes it and its starting settings (Sources.h), Gate Character at the middle of its path
     // and the timing trims at none, as one undo step inside gestures. Message thread.
@@ -126,7 +127,7 @@ private:
     bool publishedSincePrepare = false;
     std::atomic<bool> heldKeyListen { false };
     plugkit::ui::ClipLights clipLights;
-    bool expanded = false;
+    std::atomic<bool> expanded { false };
 
     // Reports to the host the latency the Gate Lookahead switch asks for (gate1/Settings.h's latencySamples()), at the
     // sample rate last prepared: at prepareToPlay(), whenever the switch moves (from the editor or the host), and after

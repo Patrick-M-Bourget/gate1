@@ -927,6 +927,8 @@ std::unique_ptr<juce::AccessibilityHandler> TimingInset::createAccessibilityHand
 namespace
 {
 constexpr float smallKnob = 46.0f;
+// The KEY and SLOPE labels' height, over their switches.
+constexpr int keyLabelHeight = 16;
 } // namespace
 
 Body::Body (PluginProcessor& p)
@@ -941,6 +943,7 @@ Body::Body (PluginProcessor& p)
       output (p),
       gateMode (parameter (ids::gateModeId)),
       detectionSource (parameter (ids::detectionSourceId)),
+      keyFilterSlope (parameter (ids::keyFilterSlopeId)),
       thresholdHero ("Threshold", "Opens above this level", staple::tokens::knob::gain),
       depthHero ("Depth", "How quiet the gaps get", staple::tokens::knob::gain),
       characterHero ("Character", "How fast it opens and closes", staple::tokens::knob::gain),
@@ -955,7 +958,8 @@ Body::Body (PluginProcessor& p)
                                 static_cast<juce::Component*> (&reduction), static_cast<juce::Component*> (&reductionLabel),
                                 static_cast<juce::Component*> (&output), static_cast<juce::Component*> (&outputLabel),
                                 static_cast<juce::Component*> (&slab), static_cast<juce::Component*> (&gateMode),
-                                static_cast<juce::Component*> (&detectionSource), static_cast<juce::Component*> (&thresholdHero),
+                                static_cast<juce::Component*> (&detectionSource), static_cast<juce::Component*> (&keyFilterSlope),
+                                static_cast<juce::Component*> (&thresholdHero),
                                 static_cast<juce::Component*> (&depthHero), static_cast<juce::Component*> (&characterHero),
                                 static_cast<juce::Component*> (&expand) })
         addAndMakeVisible (*c);
@@ -1008,6 +1012,8 @@ Body::Body (PluginProcessor& p)
     keyListen.setToggleState (processor.keyListen(), juce::dontSendNotification);
     keyListen.onClick = [this] { processor.setKeyListen (keyListen.getToggleState()); };
     keyListen.setLitColour (colour::curveMain);
+    for (int i = 0; i < static_cast<int> (parameterRanges::keyFilterSlopes.size()); ++i)
+        keyFilterSlope.segment (i).setTooltip ("Key filter slope: " + juce::String (juce::roundToInt (parameterRanges::keyFilterSlopes[static_cast<std::size_t> (i)])) + " dB/oct");
 
     expand.setClickingTogglesState (true);
     expand.onClick = [this] { setExpanded (expand.getToggleState()); };
@@ -1021,6 +1027,7 @@ Body::Body (PluginProcessor& p)
                                 static_cast<juce::Component*> (&keyHighPass), static_cast<juce::Component*> (&highPassKnob->knob()),
                                 static_cast<juce::Component*> (&keyLowPass), static_cast<juce::Component*> (&lowPassKnob->knob()),
                                 static_cast<juce::Component*> (&keyListen), static_cast<juce::Component*> (&detectionSource),
+                                static_cast<juce::Component*> (&keyFilterSlope),
                                 static_cast<juce::Component*> (&ratioKnob->knob()), static_cast<juce::Component*> (&kneeKnob->knob()),
                                 static_cast<juce::Component*> (&hysteresisKnob->knob()), static_cast<juce::Component*> (&lookaheadOn),
                                 static_cast<juce::Component*> (&lookaheadKnob->knob()) })
@@ -1083,8 +1090,9 @@ void Body::setExpanded (bool expanded)
     expand.setToggleState (expanded, juce::dontSendNotification);
     expand.setButtonText (expanded ? "Hide advanced" : "Show advanced");
     expand.setTooltip (expanded ? "Hide the fine-tuning controls" : "Show every control: timing, key filter and detection");
-    for (juce::Component* c : { static_cast<juce::Component*> (&detectionSource), static_cast<juce::Component*> (&keyHighPass),
-                                static_cast<juce::Component*> (&keyLowPass), static_cast<juce::Component*> (&keyListen),
+    for (juce::Component* c : { static_cast<juce::Component*> (&detectionSource), static_cast<juce::Component*> (&keyFilterSlope),
+                                static_cast<juce::Component*> (&keyHighPass), static_cast<juce::Component*> (&keyLowPass),
+                                static_cast<juce::Component*> (&keyListen),
                                 static_cast<juce::Component*> (&lookaheadOn) })
         c->setVisible (expanded);
     for (auto& k : knobs)
@@ -1095,6 +1103,9 @@ void Body::setExpanded (bool expanded)
 
 void Body::tick (double)
 {
+    // A restored session can open or close the advanced row.
+    if (expand.getToggleState() != processor.expandedView())
+        setExpanded (processor.expandedView());
     const auto settings = processor.heldSettings();
     const bool gating = settings.gateMode == plugkit::dynamics::GateMode::Gate;
 
@@ -1156,10 +1167,13 @@ void Body::paintOverChildren (juce::Graphics& g)
     g.setColour (colour::curveMain.withAlpha (0.8f));
     for (const auto& [name, r] : groups)
         g.drawText (name.toUpperCase(), r.withHeight (captionHeight), juce::Justification::centredLeft, false);
-    // Detection Source's label, on the knobs' label line.
+    // Detection Source's label, just over its switch.
     g.setFont (capsFont());
     g.setColour (colour::text2);
-    g.drawText ("KEY", juce::Rectangle<int> (detectionSource.getX(), attackKnob->getY(), detectionSource.getWidth(), LabelledKnob::labelHeight),
+    g.drawText ("KEY", juce::Rectangle<int> (detectionSource.getX(), detectionSource.getY() - keyLabelHeight - 2, detectionSource.getWidth(), keyLabelHeight),
+                juce::Justification::centred, false);
+    // Key Filter Slope's label, just over its switch.
+    g.drawText ("SLOPE", juce::Rectangle<int> (keyFilterSlope.getX(), keyFilterSlope.getY() - keyLabelHeight - 2, keyFilterSlope.getWidth(), keyLabelHeight),
                 juce::Justification::centred, false);
 }
 
@@ -1172,9 +1186,9 @@ void Body::resized()
 
     // The main row: Threshold, Depth and Character, and Show advanced beside them.
     const int mainWidth = 3 * HeroControl::width + 2 * groupGap + sideColumn;
-    // The advanced row: Timing; Key filter (Low cut, High cut, Listen, Key source); Detection.
+    // The advanced row: Timing; Key filter (Low cut, High cut, Listen, Key source, Slope); Detection.
     const int timingWidth = 3 * column;
-    const int keyWidth = 2 * (buttonSize + column) + buttonSize + gap + detectionSource.idealWidth();
+    const int keyWidth = 2 * (buttonSize + column) + buttonSize + gap + detectionSource.idealWidth() + gap + std::max (detectionSource.idealWidth(), keyFilterSlope.idealWidth()) - detectionSource.idealWidth();
     const int detectionWidth = 3 * column + buttonSize + column;
     const int advancedWidth = timingWidth + keyWidth + detectionWidth + 2 * groupGap;
     const int contentWidth = expanded ? std::max (mainWidth, advancedWidth) : mainWidth;
@@ -1246,9 +1260,17 @@ void Body::resized()
         place (lowPassKnob);
         placeButton (keyListen);
         row.removeFromLeft (gap);
-        detectionSource.setBounds (juce::Rectangle<int> (detectionSource.idealWidth(), SegmentedSwitch::height)
-                                       .withPosition (row.getX(), faceY() - SegmentedSwitch::height / 2));
-        row.removeFromLeft (detectionSource.idealWidth());
+        // One column: the key's source under its label, and Key Filter Slope under its own, the two filling the
+        // knobs' height.
+        {
+            const int width = std::max (detectionSource.idealWidth(), keyFilterSlope.idealWidth());
+            const auto columnArea = row.removeFromLeft (width).withHeight (smallRow);
+            const auto centred = [&columnArea] (int w, int y) {
+                return juce::Rectangle<int> (w, SegmentedSwitch::height).withPosition (columnArea.getCentreX() - w / 2, columnArea.getY() + y);
+            };
+            detectionSource.setBounds (centred (detectionSource.idealWidth(), keyLabelHeight + 2));
+            keyFilterSlope.setBounds (centred (keyFilterSlope.idealWidth(), smallRow - SegmentedSwitch::height));
+        }
         divide();
         group ("Detection", detectionWidth);
         for (auto* k : { ratioKnob, kneeKnob, hysteresisKnob })

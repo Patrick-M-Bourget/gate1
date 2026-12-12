@@ -72,6 +72,8 @@ plugkit::dynamics::DetectionEq Engine::keyFilters() const
     eq.highPass.filter.frequency = current.keyHighPassHz;
     eq.lowPass.on = current.keyLowPassOn;
     eq.lowPass.filter.frequency = current.keyLowPassHz;
+    eq.highPass.filter.slope = current.keyFilterSlope;
+    eq.lowPass.filter.slope = current.keyFilterSlope;
     return eq;
 }
 

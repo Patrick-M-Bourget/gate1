@@ -36,6 +36,7 @@ inline constexpr const char* keyHighPassOnId = "key_high_pass_on";
 inline constexpr const char* keyHighPassId = "key_high_pass";
 inline constexpr const char* keyLowPassOnId = "key_low_pass_on";
 inline constexpr const char* keyLowPassId = "key_low_pass";
+inline constexpr const char* keyFilterSlopeId = "key_filter_slope";
 inline constexpr const char* outputGainId = "output_gain";
 // plugkit's: in no Preset or A/B side, and toggled by Cmd-B (plugkit/ui/PresetSettings.h).
 inline constexpr const char* globalBypassId = "global_bypass";
@@ -71,6 +72,7 @@ private:
     std::atomic<float>* keyHighPass;
     std::atomic<float>* keyLowPassOn;
     std::atomic<float>* keyLowPass;
+    std::atomic<float>* keyFilterSlope;
     std::atomic<float>* outputGain;
     std::atomic<float>* globalBypass;
 };
