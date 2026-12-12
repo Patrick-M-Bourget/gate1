@@ -43,6 +43,7 @@ if(GATE1_BUILD_PLUGIN)
         plugin/BodyTest.cpp
         plugin/FactoryPresetsTest.cpp
         plugin/EditorTest.cpp
+        plugin/ParametersTest.cpp
         plugin/SidechainTest.cpp
         plugin/StateTest.cpp
     )
