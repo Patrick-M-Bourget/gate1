@@ -39,7 +39,7 @@ TEST_CASE ("A saved session restores every parameter in a new instance")
     const juce::ScopedJuceInitialiser_GUI juce;
     // Each parameter away from its default, at a value its travel holds exactly enough to survive the round trip.
     const std::pair<const char*, float> values[] = {
-        { ids::gateModeId, 1.0f },         { ids::thresholdId, -52.5f },     { ids::rangeId, 72.0f },
+        { ids::sourceId, 2.0f },           { ids::gateModeId, 1.0f },         { ids::thresholdId, -52.5f },     { ids::rangeId, 72.0f },
         { ids::ratioId, 3.0f },            { ids::attackId, 0.25f },         { ids::holdId, 150.0f },
         { ids::releaseId, 640.0f },        { ids::kneeId, 9.0f },            { ids::hysteresisId, 3.5f },
         { ids::lookaheadOnId, 1.0f },      { ids::lookaheadId, 4.5f },       { ids::detectionSourceId, 1.0f },

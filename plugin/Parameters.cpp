@@ -1,5 +1,7 @@
 #include "Parameters.h"
 
+#include "Sources.h"
+
 #include <cmath>
 #include <limits>
 
@@ -108,6 +110,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     namespace ranges = parameterRanges;
     const Settings defaults;
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    // Gate Source first: the sound the Gate is set up for. The Engine doesn't read it; picking one in the editor writes
+    // that sound's starting settings (Sources.h).
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { sourceId, 1 }, "Gate Source", sourceNames(), 0));
     // The choices are GateMode's and DetectionSource's, in their order, which sessions save by index: it never changes.
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { gateModeId, 1 },
                                                               "Gate Mode",

@@ -4,8 +4,10 @@
 #include "PluginEditor.h"
 
 #include "plugkit/NoSubnormals.h"
+#include "plugkit/ui/SetTogether.h"
 
 #include <utility>
+#include <vector>
 
 namespace gate1
 {
@@ -158,6 +160,80 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
     clearClipLights();
     // A restore that moved Gate Lookahead On has told the listener; one that didn't changes nothing.
     reportLatency();
+}
+
+// ---- Gate Source and Character ----
+
+namespace
+{
+const char* const timingIds[] { parameters::attackId, parameters::holdId, parameters::releaseId };
+} // namespace
+
+void PluginProcessor::chooseSource (Source source)
+{
+    const auto& s = settingsOf (source);
+    const auto timing = timingAt (source, defaultCharacter);
+    const std::vector<std::pair<const char*, double>> writes {
+        { parameters::sourceId, static_cast<double> (source) },
+        { parameters::attackId, timing.attackMs },
+        { parameters::holdId, timing.holdMs },
+        { parameters::releaseId, timing.releaseMs },
+        { parameters::ratioId, s.ratio },
+        { parameters::kneeId, s.kneeDb },
+        { parameters::hysteresisId, s.hysteresisDb },
+        { parameters::keyHighPassOnId, s.keyHighPassOn ? 1.0 : 0.0 },
+        { parameters::keyHighPassId, s.keyHighPassHz },
+        { parameters::keyLowPassOnId, s.keyLowPassOn ? 1.0 : 0.0 },
+        { parameters::keyLowPassId, s.keyLowPassHz },
+        { parameters::lookaheadOnId, 0.0 },
+    };
+    std::vector<plugkit::ui::NewValue> values;
+    for (const auto& [id, plain] : writes)
+    {
+        auto* parameter = parameters.getParameter (id);
+        values.push_back ({ parameter, parameter->convertTo0to1 (static_cast<float> (plain)) });
+    }
+    // One transaction around the gestures, so the pick is one undo step however the host orders them.
+    sessionState.editHistory().beginTransaction();
+    plugkit::ui::setTogether (values);
+    sessionState.editHistory().endTransaction();
+}
+
+void PluginProcessor::beginCharacterEdit()
+{
+    sessionState.editHistory().beginTransaction();
+    for (const auto* id : timingIds)
+        parameters.getParameter (id)->beginChangeGesture();
+}
+
+void PluginProcessor::setCharacter (double character)
+{
+    const auto timing = timingAt (heldSource(), character);
+    const double plain[] { timing.attackMs, timing.holdMs, timing.releaseMs };
+    for (size_t i = 0; i < std::size (timingIds); ++i)
+    {
+        auto* parameter = parameters.getParameter (timingIds[i]);
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 (static_cast<float> (plain[i])));
+    }
+}
+
+void PluginProcessor::endCharacterEdit()
+{
+    for (const auto* id : timingIds)
+        parameters.getParameter (id)->endChangeGesture();
+    sessionState.editHistory().endTransaction();
+}
+
+Source PluginProcessor::heldSource() const
+{
+    const int index = juce::roundToInt (parameters.getRawParameterValue (parameters::sourceId)->load());
+    return static_cast<Source> (juce::jlimit (0, sourceCount - 1, index));
+}
+
+std::optional<double> PluginProcessor::heldCharacter() const
+{
+    const auto settings = reader.read();
+    return characterOf (heldSource(), { settings.attackMs, settings.holdMs, settings.releaseMs });
 }
 
 } // namespace gate1

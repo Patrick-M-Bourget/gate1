@@ -4,6 +4,7 @@
 #include "plugkit/ui/staple/Fonts.h"
 #include "plugkit/ui/staple/Painting.h"
 #include "plugkit/ui/staple/Tokens.h"
+#include "plugkit/ui/staple/controls/HandlePainting.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,33 +14,186 @@ namespace gate1
 
 namespace colour = staple::tokens::colour;
 namespace size = staple::tokens::size;
+namespace ids = parameters;
+
+// ---- Readouts -------------------------------------------------------------------------------------------------
+
+namespace
+{
+const juce::String minus = juce::String::fromUTF8 ("\xe2\x88\x92");
+
+juce::String number (double value)
+{
+    const double magnitude = std::abs (value);
+    const int decimals = magnitude < 1.0 ? 2 : magnitude < 10.0 ? 1 : 0;
+    return juce::String (value, decimals);
+}
+
+juce::String signedDb (double db)
+{
+    return (db < -0.05 ? minus : juce::String()) + number (std::abs (db)) + " dB";
+}
+
+juce::Font capsFont() { return staple::labelFont().withExtraKerningFactor (size::capsTracking); }
+} // namespace
+
+juce::String readoutText (const juce::String& id, double plain)
+{
+    if (id == ids::ratioId)
+        return std::isinf (plain) ? juce::String ("Full") : juce::String (plain, 1) + ":1";
+    if (id == ids::keyHighPassId || id == ids::keyLowPassId)
+        return plain >= 1000.0 ? number (plain / 1000.0) + " kHz" : juce::String (juce::roundToInt (plain)) + " Hz";
+    if (id == ids::attackId || id == ids::holdId || id == ids::releaseId || id == ids::lookaheadId)
+        return number (plain) + " ms";
+    if (id == ids::rangeId)
+        return signedDb (-plain);
+    return (id == ids::thresholdId ? signedDb (plain) : number (plain) + " dB");
+}
+
+juce::String characterText (std::optional<double> character)
+{
+    if (! character)
+        return "Custom";
+    const double c = *character;
+    return c < 0.2 ? "Tight" : c < 0.4 ? "Fairly tight" : c < 0.6 ? "Balanced" : c < 0.8 ? "Fairly natural" : "Natural";
+}
 
 // ---- LabelledKnob ----------------------------------------------------------------------------------------------
 
-LabelledKnob::LabelledKnob (juce::RangedAudioParameter& parameter, const juce::String& text, float diameter)
-    : dial (diameter, parameter.getName (64)), attachment (parameter, dial), label (text)
+LabelledKnob::LabelledKnob (juce::RangedAudioParameter& p, const juce::String& text, float diameter)
+    : parameter (p), dial (diameter, p.getName (64)), attachment (p, dial), label (text)
 {
-    setName (parameter.getName (64));
-    dial.setTitle (parameter.getName (64));
-    dial.setTooltip (parameter.getName (64));
+    setName (p.getName (64));
+    dial.setTitle (p.getName (64));
+    dial.setTooltip (p.getName (64));
     dial.setArcColour (colour::curveMain);
+    dial.onValueChange = [this] { repaint(); };
     addAndMakeVisible (dial);
+}
+
+juce::String LabelledKnob::valueText() const
+{
+    if (off != nullptr && off())
+        return "Off";
+    return readoutText (parameter.getParameterID(), parameter.convertFrom0to1 (parameter.getValue()));
 }
 
 void LabelledKnob::resized()
 {
-    // The face at the bottom of the space above the label, so labels of every knob size share one baseline.
     auto area = getLocalBounds();
-    area.removeFromBottom (labelHeight + labelGap);
+    area.removeFromTop (labelHeight + gap);
     const int side = dial.getIdealSize();
-    dial.setBounds (area.removeFromBottom (side).withSizeKeepingCentre (side, side));
+    dial.setBounds (area.removeFromTop (side).withSizeKeepingCentre (side, side));
 }
 
 void LabelledKnob::paint (juce::Graphics& g)
 {
-    g.setColour (isEnabled() && dial.isEnabled() ? colour::text3 : colour::text3.withMultipliedAlpha (0.45f));
-    g.setFont (staple::labelFont().withExtraKerningFactor (size::capsTracking));
-    g.drawText (label.toUpperCase(), getLocalBounds().removeFromBottom (labelHeight), juce::Justification::centred, false);
+    const bool live = isEnabled() && dial.isEnabled();
+    g.setFont (capsFont());
+    g.setColour (live ? colour::text2 : colour::text3.withMultipliedAlpha (0.6f));
+    g.drawText (label.toUpperCase(), getLocalBounds().removeFromTop (labelHeight), juce::Justification::centred, false);
+    g.setFont (staple::font (size::fs3, staple::Weight::semiBold));
+    g.setColour (live ? colour::curveMain : colour::text3.withMultipliedAlpha (0.6f));
+    g.drawText (valueText(), getLocalBounds().removeFromBottom (valueHeight), juce::Justification::centred, false);
+}
+
+// ---- HeroControl -----------------------------------------------------------------------------------------------
+
+HeroControl::HeroControl (const juce::String& t, const juce::String& h, float knobDiameter)
+    : dial (knobDiameter, t), title (t), hint (h), diameter (knobDiameter)
+{
+    setName (t);
+    dial.setTitle (t);
+    dial.setArcColour (colour::curveMain);
+    addAndMakeVisible (dial);
+}
+
+void HeroControl::setValueText (const juce::String& text)
+{
+    if (text != value)
+    {
+        value = text;
+        repaint();
+    }
+}
+
+void HeroControl::setHint (const juce::String& text)
+{
+    if (text != hint)
+    {
+        hint = text;
+        repaint();
+    }
+}
+
+void HeroControl::setEnds (const juce::String& low, const juce::String& high)
+{
+    lowEnd = low;
+    highEnd = high;
+    repaint();
+}
+
+void HeroControl::resized()
+{
+    auto area = getLocalBounds();
+    area.removeFromTop (titleHeight + gap);
+    const int side = dial.getIdealSize();
+    dial.setBounds (area.removeFromTop (side).withSizeKeepingCentre (side, side));
+}
+
+void HeroControl::paint (juce::Graphics& g)
+{
+    auto area = getLocalBounds();
+    g.setFont (staple::sectionTitleFont());
+    g.setColour (colour::text1);
+    g.drawText (title.toUpperCase(), area.removeFromTop (titleHeight), juce::Justification::centred, false);
+    area.removeFromTop (gap + dial.getIdealSize() + gap);
+    g.setFont (staple::font (size::fs5, staple::Weight::semiBold));
+    g.setColour (colour::curveMain);
+    g.drawText (value, area.removeFromTop (valueHeight), juce::Justification::centred, false);
+    g.setFont (staple::font (size::fs2));
+    g.setColour (colour::text3);
+    g.drawText (hint, area.removeFromTop (hintHeight), juce::Justification::centred, true);
+    if (lowEnd.isNotEmpty())
+    {
+        // The ends' words under the knob's two ends, where its arc starts and stops.
+        const auto face = dial.getBounds().toFloat();
+        const float cx = face.getCentreX();
+        const float y = face.getY() + (face.getHeight() + diameter) / 2.0f - 6.0f;
+        g.setFont (staple::font (size::fs1, staple::Weight::medium));
+        g.setColour (colour::text3);
+        g.drawText (lowEnd, juce::Rectangle<float> (0.0f, y, cx - 12.0f, 14.0f), juce::Justification::centredRight, false);
+        g.drawText (highEnd, juce::Rectangle<float> (cx + 12.0f, y, static_cast<float> (getWidth()) - cx - 12.0f, 14.0f),
+                    juce::Justification::centredLeft, false);
+    }
+}
+
+// ---- PillButton ------------------------------------------------------------------------------------------------
+
+namespace
+{
+juce::Font pillButtonFont() { return staple::font (size::fs3, staple::Weight::medium); }
+} // namespace
+
+PillButton::PillButton (const juce::String& name) : juce::Button (name)
+{
+    setTitle (name);
+    setWantsKeyboardFocus (true);
+}
+
+int PillButton::idealWidth() const { return staple::textWidth (pillButtonFont(), getButtonText()) + 40; }
+
+void PillButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
+{
+    const auto r = getLocalBounds().toFloat().reduced (0.5f);
+    const bool on = getToggleState();
+    g.setColour (on ? colour::curveMain.withAlpha (0.16f) : (highlighted || down ? colour::fill2 : colour::fill1));
+    g.fillRoundedRectangle (r, r.getHeight() / 2.0f);
+    g.setColour (on ? colour::curveMain.withAlpha (0.65f) : (hasKeyboardFocus (false) ? colour::focus : colour::line3));
+    g.drawRoundedRectangle (r, r.getHeight() / 2.0f, 1.0f);
+    g.setFont (pillButtonFont());
+    g.setColour (on ? colour::curveMain : colour::text1);
+    g.drawText (getButtonText(), getLocalBounds(), juce::Justification::centred, false);
 }
 
 // ---- SegmentedSwitch ------------------------------------------------------------------------------------------
@@ -141,7 +295,6 @@ void SegmentedSwitch::paint (juce::Graphics& g)
     g.setColour (colour::curveMain.withAlpha (0.55f));
     g.drawRoundedRectangle (thumb.reduced (0.5f), thumb.getHeight() / 2.0f, 1.0f);
 }
-
 // ---- ThresholdLine --------------------------------------------------------------------------------------------
 
 namespace
@@ -217,6 +370,9 @@ void ThresholdLine::paint (juce::Graphics& g)
     g.setColour (lit ? colour::menu : colour::curveMain);
     g.setFont (pillFont());
     g.drawText (dbText (shownDb), pill, juce::Justification::centred, false);
+    // Its handle, over the Depth handle's drop, as comp1's display draws its handles.
+    staple::handles::paint (g, { static_cast<float> (getWidth()) - DepthLine::handleInset, y },
+                            { DepthLine::handleRadius, dragging, hovered, 1.0f });
 }
 
 bool ThresholdLine::hitTest (int x, int y)
@@ -273,7 +429,6 @@ std::unique_ptr<juce::AccessibilityHandler> ThresholdLine::createAccessibilityHa
 {
     return createIgnoredAccessibilityHandler (*this);
 }
-
 // ---- ControlSlab ----------------------------------------------------------------------------------------------
 
 namespace
@@ -349,61 +504,483 @@ void ControlSlab::paint (juce::Graphics& g)
     for (const auto& d : dividers)
         g.fillRect (d);
 }
+// ---- DepthLine ------------------------------------------------------------------------------------------------
+
+namespace
+{
+constexpr double scaleDb = plugkit::ui::LevelGraph::scaleDb;
+} // namespace
+
+DepthLine::DepthLine (PluginProcessor& p, juce::RangedAudioParameter& range)
+    : plugkit::ui::EditorTick::Client (static_cast<juce::Component&> (*this)),
+      processor (p),
+      parameter (range),
+      attachment (range, [this] (float) { repaint(); })
+{
+    setName ("Depth Line");
+    setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+    const auto settings = processor.heldSettings();
+    thresholdDb = settings.thresholdDb;
+    rangeDb = settings.rangeDb;
+}
+
+DepthLine::~DepthLine() = default;
+
+float DepthLine::yOf (double db) const
+{
+    return static_cast<float> (-db / scaleDb) * static_cast<float> (getHeight());
+}
+
+float DepthLine::floorY() const
+{
+    const float lowest = std::max (0.5f, static_cast<float> (getHeight()) - lowestFromBottom);
+    return juce::jlimit (0.5f, lowest, yOf (thresholdDb - rangeDb));
+}
+
+std::optional<juce::Point<float>> DepthLine::handleCentre() const
+{
+    if (thresholdDb < -scaleDb)
+        return std::nullopt;
+    return juce::Point<float> { static_cast<float> (getWidth()) - handleInset, floorY() };
+}
+
+juce::Rectangle<float> DepthLine::labelBounds() const
+{
+    const auto centre = handleCentre().value_or (juce::Point<float> {});
+    const float labelWidth = 92.0f;
+    const float y = juce::jlimit (0.0f, std::max (0.0f, static_cast<float> (getHeight()) - 16.0f), centre.y - 8.0f);
+    return { centre.x - handleRadius - 8.0f - labelWidth, y, labelWidth, 16.0f };
+}
+
+void DepthLine::tick (double)
+{
+    const auto settings = processor.heldSettings();
+    if (! juce::exactlyEqual (settings.thresholdDb, thresholdDb) || ! juce::exactlyEqual (settings.rangeDb, rangeDb))
+    {
+        thresholdDb = settings.thresholdDb;
+        rangeDb = settings.rangeDb;
+        repaint();
+    }
+}
+
+void DepthLine::paint (juce::Graphics& g)
+{
+    const auto centre = handleCentre();
+    if (! centre)
+        return;
+    const bool lit = hovered || dragging;
+    const float top = juce::jlimit (0.5f, static_cast<float> (getHeight()) - 0.5f, yOf (thresholdDb));
+    const float bottom = centre->y;
+    const float width = static_cast<float> (getWidth());
+
+    // The drop: how far down the gaps go, shaded faintly across the graph and more strongly by the handle.
+    if (bottom > top)
+    {
+        g.setColour (colour::dynRange.withAlpha (lit ? 0.10f : 0.06f));
+        g.fillRect (juce::Rectangle<float> (0.0f, top, width, bottom - top));
+        g.setColour (colour::dynRange.withAlpha (lit ? 0.32f : 0.22f));
+        g.fillRect (juce::Rectangle<float> (centre->x - 10.0f, top, 20.0f, bottom - top));
+        // The bracket from the Gate Threshold line down to the floor.
+        g.setColour (colour::dynRange.withAlpha (0.9f));
+        g.fillRect (juce::Rectangle<float> (centre->x - 0.75f, top, 1.5f, bottom - top));
+    }
+
+    // The floor the gaps land on, dashed.
+    const float dashes[] = { 5.0f, 4.0f };
+    juce::Path floor;
+    floor.startNewSubPath (0.0f, bottom);
+    floor.lineTo (width, bottom);
+    juce::Path dashed;
+    juce::PathStrokeType (1.0f).createDashedStroke (dashed, floor, dashes, 2);
+    g.setColour (colour::dynRange.withAlpha (lit ? 0.85f : 0.55f));
+    g.fillPath (dashed);
+
+    // Its label, left of the handle.
+    g.setFont (staple::labelFont().withExtraKerningFactor (size::capsTracking));
+    g.setColour (lit ? colour::text1 : colour::text3);
+    g.drawText ("DEPTH " + readoutText (ids::rangeId, rangeDb), labelBounds(), juce::Justification::centredRight, false);
+
+    staple::handles::paint (g, *centre, { handleRadius, dragging, hovered, 1.0f });
+    if (dragging)
+        staple::handles::paintReadout (g, *centre, handleRadius, width, "Depth", readoutText (ids::rangeId, rangeDb));
+}
+
+bool DepthLine::hitTest (int x, int y)
+{
+    const auto centre = handleCentre();
+    if (! centre)
+        return false;
+    const juce::Point<float> p { static_cast<float> (x), static_cast<float> (y) };
+    return p.getDistanceFrom (*centre) <= hitRadius || labelBounds().contains (p);
+}
+
+void DepthLine::mouseEnter (const juce::MouseEvent&)
+{
+    hovered = true;
+    repaint();
+}
+
+void DepthLine::mouseExit (const juce::MouseEvent&)
+{
+    hovered = false;
+    repaint();
+}
+
+void DepthLine::mouseDown (const juce::MouseEvent&)
+{
+    dragging = true;
+    dragStartDb = parameter.convertFrom0to1 (parameter.getValue());
+    attachment.beginGesture();
+    repaint();
+}
+
+void DepthLine::mouseDrag (const juce::MouseEvent& e)
+{
+    // Down is deeper, on the graph's own dB scale.
+    const float dbPerPixel = static_cast<float> (scaleDb) / static_cast<float> (std::max (1, getHeight()));
+    const float scale = e.mods.isShiftDown() ? 0.25f : 1.0f;
+    const auto range = parameter.getNormalisableRange();
+    const float db = juce::jlimit (range.start, range.end, dragStartDb + static_cast<float> (e.getDistanceFromDragStartY()) * dbPerPixel * scale);
+    attachment.setValueAsPartOfGesture (db);
+    rangeDb = db;
+    repaint();
+}
+
+void DepthLine::mouseUp (const juce::MouseEvent&)
+{
+    dragging = false;
+    attachment.endGesture();
+    repaint();
+}
+
+void DepthLine::mouseDoubleClick (const juce::MouseEvent&)
+{
+    attachment.setValueAsCompleteGesture (parameter.convertFrom0to1 (parameter.getDefaultValue()));
+}
+
+std::unique_ptr<juce::AccessibilityHandler> DepthLine::createAccessibilityHandler()
+{
+    return createIgnoredAccessibilityHandler (*this);
+}
+
+// ---- TimingInset ----------------------------------------------------------------------------------------------
+
+namespace
+{
+constexpr std::array<const char*, 3> timingNames { "Attack", "Hold", "Release" };
+constexpr std::array<const char*, 3> timingIds { ids::attackId, ids::holdId, ids::releaseId };
+constexpr float insetPadding = 12.0f, captionBlock = 30.0f;
+} // namespace
+
+TimingInset::TimingInset (PluginProcessor& p)
+    : plugkit::ui::EditorTick::Client (static_cast<juce::Component&> (*this)), processor (p)
+{
+    setName ("Timing Inset");
+    for (size_t i = 0; i < parameters.size(); ++i)
+    {
+        parameters[i] = processor.parameterState().getParameter (timingIds[i]);
+        jassert (parameters[i] != nullptr);
+        shown[i] = parameters[i]->getValue();
+    }
+}
+
+TimingInset::~TimingInset() = default;
+
+juce::RangedAudioParameter& TimingInset::parameterOf (Handle which) const { return *parameters[static_cast<size_t> (which)]; }
+
+juce::Rectangle<float> TimingInset::plotArea() const
+{
+    return getLocalBounds().toFloat().reduced (insetPadding).withTrimmedTop (4.0f).withTrimmedBottom (captionBlock);
+}
+
+juce::Point<float> TimingInset::handleCentre (Handle which) const
+{
+    // Three equal parts. Attack's handle ends the rise, Hold's ends the hold, Release's ends the fall.
+    const auto plot = plotArea();
+    const float third = plot.getWidth() / 3.0f;
+    const auto at = [this] (Handle h) { return juce::jlimit (0.0f, 1.0f, shown[static_cast<size_t> (h)]); };
+    switch (which)
+    {
+        case Handle::attack:
+            return { plot.getX() + std::max (0.04f, at (Handle::attack)) * third, plot.getY() };
+        case Handle::hold:
+            return { plot.getX() + third + std::max (0.02f, at (Handle::hold)) * third, plot.getY() };
+        case Handle::release:
+            return { plot.getX() + 2.0f * third + std::max (0.04f, at (Handle::release)) * third, plot.getBottom() };
+    }
+    return {};
+}
+
+void TimingInset::tick (double)
+{
+    bool changed = false;
+    for (size_t i = 0; i < parameters.size(); ++i)
+    {
+        const float now = parameters[i]->getValue();
+        if (! juce::exactlyEqual (now, shown[i]))
+        {
+            shown[i] = now;
+            changed = true;
+        }
+    }
+    if (changed)
+        repaint();
+}
+
+void TimingInset::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+    g.setColour (colour::raised.withAlpha (0.9f));
+    g.fillRoundedRectangle (bounds, 10.0f);
+    g.setColour (colour::line2);
+    g.drawRoundedRectangle (bounds, 10.0f, 1.0f);
+
+    const auto plot = plotArea();
+    const float third = plot.getWidth() / 3.0f;
+
+    // The thirds' guides: where the sound falls under Gate Threshold (the Hold starts) and where the Hold may end.
+    const float dashes[] = { 3.0f, 3.0f };
+    for (int i = 1; i < 3; ++i)
+    {
+        juce::Path guide;
+        const float x = plot.getX() + static_cast<float> (i) * third;
+        guide.startNewSubPath (x, plot.getY());
+        guide.lineTo (x, plot.getBottom());
+        juce::Path dashed;
+        juce::PathStrokeType (1.0f).createDashedStroke (dashed, guide, dashes, 2);
+        g.setColour (colour::line3);
+        g.fillPath (dashed);
+    }
+    g.setColour (colour::line2);
+    g.fillRect (juce::Rectangle<float> (plot.getX(), plot.getBottom() - 0.5f, plot.getWidth(), 1.0f));
+
+    // The Gate opening and closing: up over Gate Attack, open while the sound is loud, held over Gate Hold, down over
+    // Gate Release.
+    const auto attack = handleCentre (Handle::attack);
+    const auto hold = handleCentre (Handle::hold);
+    const auto release = handleCentre (Handle::release);
+    juce::Path shape;
+    shape.startNewSubPath (plot.getX(), plot.getBottom());
+    shape.lineTo (attack);
+    shape.lineTo (hold);
+    shape.lineTo (release);
+    juce::Path filled (shape);
+    filled.lineTo (plot.getX(), plot.getBottom());
+    filled.closeSubPath();
+    g.setGradientFill (juce::ColourGradient (colour::curveMain.withAlpha (0.32f), 0.0f, plot.getY(), colour::curveMain.withAlpha (0.04f), 0.0f,
+                                             plot.getBottom(), false));
+    g.fillPath (filled);
+    g.setColour (colour::curveMain);
+    g.strokePath (shape, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    // Each part's name and value under it.
+    for (size_t i = 0; i < 3; ++i)
+    {
+        const auto which = static_cast<Handle> (i);
+        const juce::Rectangle<float> caption { plot.getX() + static_cast<float> (i) * third, plot.getBottom() + 6.0f, third, 13.0f };
+        const bool lit = hovered == which || dragging == which;
+        g.setFont (staple::labelFont().withExtraKerningFactor (size::capsTracking));
+        g.setColour (lit ? colour::text1 : colour::text3);
+        g.drawText (juce::String (timingNames[i]).toUpperCase(), caption, juce::Justification::centred, false);
+        auto& p = parameterOf (which);
+        g.setFont (staple::font (size::fs2, staple::Weight::semiBold));
+        g.setColour (colour::curveMain);
+        g.drawText (readoutText (timingIds[i], p.convertFrom0to1 (p.getValue())), caption.translated (0.0f, 13.0f), juce::Justification::centred,
+                    false);
+    }
+
+    for (size_t i = 0; i < 3; ++i)
+    {
+        const auto which = static_cast<Handle> (i);
+        staple::handles::paint (g, handleCentre (which), { handleRadius, dragging == which, hovered == which, 1.0f });
+    }
+}
+
+std::optional<TimingInset::Handle> TimingInset::handleAt (juce::Point<float> p) const
+{
+    std::optional<Handle> nearest;
+    float best = hitRadius;
+    for (auto which : { Handle::attack, Handle::hold, Handle::release })
+    {
+        const float d = p.getDistanceFrom (handleCentre (which));
+        if (d <= best)
+        {
+            best = d;
+            nearest = which;
+        }
+    }
+    return nearest;
+}
+
+bool TimingInset::hitTest (int x, int y) { return handleAt ({ static_cast<float> (x), static_cast<float> (y) }).has_value(); }
+
+void TimingInset::mouseMove (const juce::MouseEvent& e)
+{
+    const auto now = handleAt (e.position);
+    if (now != hovered)
+    {
+        hovered = now;
+        setMouseCursor (now ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
+        repaint();
+    }
+}
+
+void TimingInset::mouseExit (const juce::MouseEvent&)
+{
+    hovered.reset();
+    repaint();
+}
+
+void TimingInset::mouseDown (const juce::MouseEvent& e)
+{
+    dragging = handleAt (e.position);
+    if (! dragging)
+        return;
+    auto& p = parameterOf (*dragging);
+    dragFrom = p.getValue();
+    p.beginChangeGesture();
+    repaint();
+}
+
+void TimingInset::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! dragging)
+        return;
+    // Across one part is the parameter's whole travel, as its knob turns.
+    const float third = plotArea().getWidth() / 3.0f;
+    const float scale = e.mods.isShiftDown() ? 0.25f : 1.0f;
+    const float value = juce::jlimit (0.0f, 1.0f, dragFrom + static_cast<float> (e.getDistanceFromDragStartX()) / third * scale);
+    parameterOf (*dragging).setValueNotifyingHost (value);
+    shown[static_cast<size_t> (*dragging)] = value;
+    repaint();
+}
+
+void TimingInset::mouseUp (const juce::MouseEvent&)
+{
+    if (! dragging)
+        return;
+    parameterOf (*dragging).endChangeGesture();
+    dragging.reset();
+    repaint();
+}
+
+void TimingInset::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    const auto which = handleAt (e.position);
+    if (! which)
+        return;
+    auto& p = parameterOf (*which);
+    p.beginChangeGesture();
+    p.setValueNotifyingHost (p.getDefaultValue());
+    p.endChangeGesture();
+}
+
+std::unique_ptr<juce::AccessibilityHandler> TimingInset::createAccessibilityHandler()
+{
+    return createIgnoredAccessibilityHandler (*this);
+}
 
 // ---- Body -----------------------------------------------------------------------------------------------------
+
+namespace
+{
+constexpr float smallKnob = 46.0f;
+} // namespace
 
 Body::Body (PluginProcessor& p)
     : plugkit::ui::EditorTick::Client (static_cast<juce::Component&> (*this)),
       processor (p),
       history (*this, p),
       graph (history, &LevelRecord::inputDb, &LevelRecord::outputDb, &LevelRecord::gainReductionDb, p, p.globalBypassValue()),
-      threshold (p, parameter (parameters::thresholdId)),
+      depth (p, parameter (ids::rangeId)),
+      threshold (p, parameter (ids::thresholdId)),
+      timing (p),
       reduction (history, &LevelRecord::gainReductionDb, "Gate Gain Reduction"),
       output (p),
-      gateMode (parameter (parameters::gateModeId)),
-      detectionSource (parameter (parameters::detectionSourceId))
+      gateMode (parameter (ids::gateModeId)),
+      detectionSource (parameter (ids::detectionSourceId)),
+      thresholdHero ("Threshold", "Opens above this level", staple::tokens::knob::gain),
+      depthHero ("Depth", "How quiet the gaps get", staple::tokens::knob::gain),
+      characterHero ("Character", "How fast it opens and closes", staple::tokens::knob::gain),
+      thresholdAttachment (parameter (ids::thresholdId), thresholdHero.knob()),
+      depthAttachment (parameter (ids::rangeId), depthHero.knob())
 {
     setName ("Body");
-    for (juce::Component* c : { static_cast<juce::Component*> (&graph), static_cast<juce::Component*> (&threshold),
+    // The graph first, then what is drawn over it: the Depth drop under the Gate Threshold line, and the Timing inset.
+    for (juce::Component* c : { static_cast<juce::Component*> (&graph), static_cast<juce::Component*> (&depth),
+                                static_cast<juce::Component*> (&threshold), static_cast<juce::Component*> (&timing),
                                 static_cast<juce::Component*> (&reduction), static_cast<juce::Component*> (&reductionLabel),
                                 static_cast<juce::Component*> (&output), static_cast<juce::Component*> (&outputLabel),
                                 static_cast<juce::Component*> (&slab), static_cast<juce::Component*> (&gateMode),
-                                static_cast<juce::Component*> (&detectionSource) })
+                                static_cast<juce::Component*> (&detectionSource), static_cast<juce::Component*> (&thresholdHero),
+                                static_cast<juce::Component*> (&depthHero), static_cast<juce::Component*> (&characterHero),
+                                static_cast<juce::Component*> (&expand) })
         addAndMakeVisible (*c);
 
-    thresholdKnob = &addKnob (parameters::thresholdId, "Threshold", staple::tokens::knob::gain);
-    rangeKnob = &addKnob (parameters::rangeId, "Range", staple::tokens::knob::gain);
-    ratioKnob = &addKnob (parameters::ratioId, "Ratio", staple::tokens::knob::q);
-    attackKnob = &addKnob (parameters::attackId, "Attack", staple::tokens::knob::q);
-    holdKnob = &addKnob (parameters::holdId, "Hold", staple::tokens::knob::q);
-    releaseKnob = &addKnob (parameters::releaseId, "Release", staple::tokens::knob::gain);
-    highPassKnob = &addKnob (parameters::keyHighPassId, "High-Pass", staple::tokens::knob::q);
-    lowPassKnob = &addKnob (parameters::keyLowPassId, "Low-Pass", staple::tokens::knob::q);
-    kneeKnob = &addKnob (parameters::kneeId, "Knee", staple::tokens::knob::q);
-    hysteresisKnob = &addKnob (parameters::hysteresisId, "Hysteresis", staple::tokens::knob::q);
-    lookaheadKnob = &addKnob (parameters::lookaheadId, "Lookahead", staple::tokens::knob::q);
+    // The main row's knobs carry their parameters' names, as the advanced row's do, so a screen reader and a test find
+    // them by it.
+    for (auto [hero, id] : { std::pair { &thresholdHero, ids::thresholdId }, std::pair { &depthHero, ids::rangeId } })
+    {
+        const auto name = parameter (id).getName (64);
+        hero->knob().setName (name);
+        hero->knob().setTitle (name);
+        hero->knob().setTooltip (hero->hintText());
+    }
+    auto& character = characterHero.knob();
+    character.setName ("Gate Character");
+    character.setTitle ("Gate Character");
+    character.setTooltip ("Tight to Natural: Gate Attack, Gate Hold and Gate Release together, for the Gate Source");
+    character.setRange (0.0, 1.0, 0.0);
+    character.setDoubleClickReturnValue (true, defaultCharacter);
+    character.textFromValueFunction = [] (double v) { return characterText (v); };
+    characterHero.setEnds ("Tight", "Natural");
+    character.onDragStart = [this] {
+        characterEditing = true;
+        processor.beginCharacterEdit();
+    };
+    character.onValueChange = [this] { characterMoved(); };
+    character.onDragEnd = [this] {
+        processor.endCharacterEdit();
+        characterEditing = false;
+    };
 
-    for (auto* button : { &keyHighPass, &keyLowPass, &keyListen, &lookaheadOn, &expand })
+    attackKnob = &addKnob (ids::attackId, "Attack");
+    holdKnob = &addKnob (ids::holdId, "Hold");
+    releaseKnob = &addKnob (ids::releaseId, "Release");
+    highPassKnob = &addKnob (ids::keyHighPassId, "Low cut");
+    lowPassKnob = &addKnob (ids::keyLowPassId, "High cut");
+    ratioKnob = &addKnob (ids::ratioId, "Ratio");
+    kneeKnob = &addKnob (ids::kneeId, "Knee");
+    hysteresisKnob = &addKnob (ids::hysteresisId, "Hysteresis");
+    lookaheadKnob = &addKnob (ids::lookaheadId, "Lookahead");
+    highPassKnob->off = [this] { return ! processor.heldSettings().keyHighPassOn; };
+    lowPassKnob->off = [this] { return ! processor.heldSettings().keyLowPassOn; };
+    lookaheadKnob->off = [this] { return ! processor.heldSettings().lookaheadOn; };
+
+    for (auto* button : { &keyHighPass, &keyLowPass, &keyListen, &lookaheadOn })
         setUpToggle (*button);
-    keyHighPassAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (parameters::keyHighPassOnId), keyHighPass);
-    keyLowPassAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (parameters::keyLowPassOnId), keyLowPass);
-    lookaheadAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (parameters::lookaheadOnId), lookaheadOn);
+    keyHighPassAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (ids::keyHighPassOnId), keyHighPass);
+    keyLowPassAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (ids::keyLowPassOnId), keyLowPass);
+    lookaheadAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (ids::lookaheadOnId), lookaheadOn);
     keyListen.setToggleState (processor.keyListen(), juce::dontSendNotification);
     keyListen.onClick = [this] { processor.setKeyListen (keyListen.getToggleState()); };
     keyListen.setLitColour (colour::curveMain);
-    expand.setToggleState (processor.expandedView(), juce::dontSendNotification);
+
+    expand.setClickingTogglesState (true);
     expand.onClick = [this] { setExpanded (expand.getToggleState()); };
 
-    // Tab goes as the eye does: Gate Mode, the main row left to right, then the advanced row.
+    // Tab goes as the eye does: Gate Mode, the main row left to right, Show advanced, then the advanced row.
     int order = 0;
-    for (juce::Component* c : { static_cast<juce::Component*> (&gateMode), static_cast<juce::Component*> (&thresholdKnob->knob()),
-                                static_cast<juce::Component*> (&rangeKnob->knob()), static_cast<juce::Component*> (&releaseKnob->knob()),
-                                static_cast<juce::Component*> (&attackKnob->knob()), static_cast<juce::Component*> (&holdKnob->knob()),
-                                static_cast<juce::Component*> (&ratioKnob->knob()), static_cast<juce::Component*> (&keyHighPass), static_cast<juce::Component*> (&highPassKnob->knob()),
+    for (juce::Component* c : { static_cast<juce::Component*> (&gateMode), static_cast<juce::Component*> (&thresholdHero.knob()),
+                                static_cast<juce::Component*> (&depthHero.knob()), static_cast<juce::Component*> (&character),
+                                static_cast<juce::Component*> (&expand), static_cast<juce::Component*> (&attackKnob->knob()),
+                                static_cast<juce::Component*> (&holdKnob->knob()), static_cast<juce::Component*> (&releaseKnob->knob()),
+                                static_cast<juce::Component*> (&keyHighPass), static_cast<juce::Component*> (&highPassKnob->knob()),
                                 static_cast<juce::Component*> (&keyLowPass), static_cast<juce::Component*> (&lowPassKnob->knob()),
-                                static_cast<juce::Component*> (&keyListen), static_cast<juce::Component*> (&expand),
-                                static_cast<juce::Component*> (&detectionSource), static_cast<juce::Component*> (&kneeKnob->knob()), static_cast<juce::Component*> (&hysteresisKnob->knob()),
-                                static_cast<juce::Component*> (&lookaheadOn), static_cast<juce::Component*> (&lookaheadKnob->knob()) })
+                                static_cast<juce::Component*> (&keyListen), static_cast<juce::Component*> (&detectionSource),
+                                static_cast<juce::Component*> (&ratioKnob->knob()), static_cast<juce::Component*> (&kneeKnob->knob()),
+                                static_cast<juce::Component*> (&hysteresisKnob->knob()), static_cast<juce::Component*> (&lookaheadOn),
+                                static_cast<juce::Component*> (&lookaheadKnob->knob()) })
         c->setExplicitFocusOrder (++order);
 
     setExpanded (processor.expandedView());
@@ -427,21 +1004,44 @@ juce::RangedAudioParameter& Body::parameter (const juce::String& id)
     return *found;
 }
 
-LabelledKnob& Body::addKnob (const juce::String& parameterId, const juce::String& label, float diameter)
+LabelledKnob& Body::addKnob (const juce::String& parameterId, const juce::String& label)
 {
-    knobs.push_back (std::make_unique<LabelledKnob> (parameter (parameterId), label, diameter));
+    knobs.push_back (std::make_unique<LabelledKnob> (parameter (parameterId), label, smallKnob));
     addAndMakeVisible (*knobs.back());
     return *knobs.back();
 }
 
-staple::Knob& Body::knob (const juce::String& parameterId)
+LabelledKnob& Body::advancedKnob (const juce::String& parameterId)
 {
     const auto name = parameter (parameterId).getName (64);
     for (auto& k : knobs)
         if (k->getName() == name)
-            return k->knob();
+            return *k;
     jassertfalse;
-    return knobs.front()->knob();
+    return *knobs.front();
+}
+
+staple::Knob& Body::knob (const juce::String& parameterId)
+{
+    if (parameterId == ids::thresholdId)
+        return thresholdHero.knob();
+    if (parameterId == ids::rangeId)
+        return depthHero.knob();
+    return advancedKnob (parameterId).knob();
+}
+
+void Body::characterMoved()
+{
+    const double value = characterHero.knob().getValue();
+    if (characterEditing)
+    {
+        processor.setCharacter (value);
+        return;
+    }
+    // A change outside a drag (keys, the wheel, a double-click): one edit of its own.
+    processor.beginCharacterEdit();
+    processor.setCharacter (value);
+    processor.endCharacterEdit();
 }
 
 bool Body::isExpanded() const { return processor.expandedView(); }
@@ -450,33 +1050,48 @@ void Body::setExpanded (bool expanded)
 {
     processor.setExpandedView (expanded);
     expand.setToggleState (expanded, juce::dontSendNotification);
-    // Up opens the row above, down folds it away.
-    expand.setIconRotation (expanded ? juce::MathConstants<float>::pi : 0.0f);
-    expand.setTooltip (expanded ? "Hide the advanced controls" : "Show the advanced controls");
-    for (juce::Component* c : { static_cast<juce::Component*> (&detectionSource), static_cast<juce::Component*> (kneeKnob), static_cast<juce::Component*> (hysteresisKnob),
-                                static_cast<juce::Component*> (lookaheadKnob), static_cast<juce::Component*> (&lookaheadOn) })
+    expand.setButtonText (expanded ? "Hide advanced" : "Show advanced");
+    expand.setTooltip (expanded ? "Hide the fine-tuning controls" : "Show every control: timing, key filter and detection");
+    for (juce::Component* c : { static_cast<juce::Component*> (&detectionSource), static_cast<juce::Component*> (&keyHighPass),
+                                static_cast<juce::Component*> (&keyLowPass), static_cast<juce::Component*> (&keyListen),
+                                static_cast<juce::Component*> (&lookaheadOn) })
         c->setVisible (expanded);
+    for (auto& k : knobs)
+        k->setVisible (expanded);
     resized();
+    repaint();
 }
 
 void Body::tick (double)
 {
     const auto settings = processor.heldSettings();
     const bool gating = settings.gateMode == plugkit::dynamics::GateMode::Gate;
-    for (auto* k : { ratioKnob, kneeKnob })
-        if (k->knob().isEnabled() != gating)
-        {
-            k->knob().setEnabled (gating);
-            k->repaint();
-        }
+
+    // The main row's readings.
+    thresholdHero.setValueText (readoutText (ids::thresholdId, settings.thresholdDb));
+    depthHero.setValueText (readoutText (ids::rangeId, settings.rangeDb));
+    const auto character = processor.heldCharacter();
+    characterHero.setValueText (characterText (character));
+    characterHero.setHint (character ? "How fast it opens and closes" : "Advanced timing in use");
+    if (character && ! characterEditing && ! juce::approximatelyEqual (characterHero.knob().getValue(), *character))
+        characterHero.knob().setValue (*character, juce::dontSendNotification);
+
+    // Dim what does nothing now: Gate Ratio and Gate Knee in Duck, a filter or Lookahead switched off.
+    const auto dim = [] (LabelledKnob* k, bool live) {
+        if (k->knob().isEnabled() != live)
+            k->knob().setEnabled (live);
+        k->repaint();
+    };
+    dim (ratioKnob, gating);
+    dim (kneeKnob, gating);
+    dim (highPassKnob, settings.keyHighPassOn);
+    dim (lowPassKnob, settings.keyLowPassOn);
+    dim (lookaheadKnob, settings.lookaheadOn);
+    for (auto* k : { attackKnob, holdKnob, releaseKnob, hysteresisKnob })
+        k->repaint();
+
     if (keyListen.getToggleState() != settings.keyListen)
         keyListen.setToggleState (settings.keyListen, juce::dontSendNotification);
-    // Lookahead's knob dims while its switch is off.
-    if (lookaheadKnob->knob().isEnabled() != settings.lookaheadOn)
-    {
-        lookaheadKnob->knob().setEnabled (settings.lookaheadOn);
-        lookaheadKnob->repaint();
-    }
 
     const bool bypassed = processor.globalBypassValue().load() > 0.5f;
     const bool reducing = reduction.shownDb() > 1.0;
@@ -504,34 +1119,41 @@ void Body::paintOverChildren (juce::Graphics& g)
     g.setColour (state == "Bypassed" ? colour::text3.withMultipliedAlpha (0.5f) : passing ? colour::curveMain : colour::text3);
     g.fillEllipse (dot);
     g.setColour (passing ? colour::text2 : colour::text3);
-    g.setFont (staple::labelFont().withExtraKerningFactor (size::capsTracking));
+    g.setFont (capsFont());
     g.drawText (state.toUpperCase(), area.withTrimmedLeft (15.0f), juce::Justification::centredLeft, false);
 
-    // Detection Source's label, on the advanced row's label baseline as the knobs' are.
-    if (detectionSource.isVisible())
-    {
-        g.setColour (colour::text3);
-        g.drawText ("KEY SOURCE",
-                    juce::Rectangle<int> (detectionSource.getX(), kneeKnob->getBottom() - LabelledKnob::labelHeight, detectionSource.getWidth(),
-                                          LabelledKnob::labelHeight),
-                    juce::Justification::centred, false);
-    }
+    if (! isExpanded())
+        return;
+    // The advanced row's group captions.
+    g.setFont (staple::font (size::fs1, staple::Weight::bold).withExtraKerningFactor (size::capsTracking));
+    g.setColour (colour::curveMain.withAlpha (0.8f));
+    for (const auto& [name, r] : groups)
+        g.drawText (name.toUpperCase(), r.withHeight (captionHeight), juce::Justification::centredLeft, false);
+    // Detection Source's label, on the knobs' label line.
+    g.setFont (capsFont());
+    g.setColour (colour::text2);
+    g.drawText ("KEY", juce::Rectangle<int> (detectionSource.getX(), attackKnob->getY(), detectionSource.getWidth(), LabelledKnob::labelHeight),
+                juce::Justification::centred, false);
 }
 
 void Body::resized()
 {
     auto area = getLocalBounds();
     const bool expanded = isExpanded();
-    const int bigRow = thresholdKnob->idealHeight();
+    const int heroRow = thresholdHero.idealHeight();
     const int smallRow = attackKnob->idealHeight();
 
-    // The main row: Threshold, Range and Release large; Attack, Hold and Ratio smaller; the Key filters and Key Listen.
-    const int mainWidth = 3 * heroColumn, timeWidth = 3 * column;
-    const int keyWidth = 2 * (buttonSize + column) + 8 + buttonSize;
-    const int slabWidth = 2 * ControlSlab::paddingSide + mainWidth + timeWidth + keyWidth + 2 * dividerSpace;
-    // The advanced row, when open, above it: Detection Source, then Knee and Hysteresis, then Lookahead.
-    const int advancedHeight = expanded ? smallRow + advancedGap : 0;
-    const int slabHeight = ControlSlab::bell + ControlSlab::paddingTop + advancedHeight + bigRow + ControlSlab::paddingBottom;
+    // The main row: Threshold, Depth and Character, and Show advanced beside them.
+    const int mainWidth = 3 * HeroControl::width + 2 * groupGap + sideColumn;
+    // The advanced row: Timing; Key filter (Low cut, High cut, Listen, Key source); Detection.
+    const int timingWidth = 3 * column;
+    const int keyWidth = 2 * (buttonSize + column) + buttonSize + gap + detectionSource.idealWidth();
+    const int detectionWidth = 3 * column + buttonSize + column;
+    const int advancedWidth = timingWidth + keyWidth + detectionWidth + 2 * groupGap;
+    const int contentWidth = expanded ? std::max (mainWidth, advancedWidth) : mainWidth;
+    const int slabWidth = 2 * ControlSlab::paddingSide + contentWidth;
+    const int advancedHeight = expanded ? captionHeight + smallRow + advancedGap : 0;
+    const int slabHeight = ControlSlab::bell + ControlSlab::paddingTop + advancedHeight + heroRow + ControlSlab::paddingBottom;
     const auto slabBounds = area.withSizeKeepingCentre (std::min (slabWidth, area.getWidth()), slabHeight).withBottomY (area.getBottom());
     slab.setBounds (slabBounds);
 
@@ -548,70 +1170,79 @@ void Body::resized()
     placeMeter (output, outputLabel);
     top.removeFromRight (gap);
     graph.setBounds (top);
-    // The line takes the graph's scale, so it covers exactly the graph.
+    // The Gate Threshold line and the Depth drop take the graph's scale, so they cover exactly the graph.
     threshold.setBounds (top);
-    // Gate Mode, chosen once per use, in the graph's top-left corner with the Gate's state beside it.
+    depth.setBounds (top);
+    // Gate Mode, chosen once per use, in the graph's top-left corner with the Gate's state beside it, and the Timing
+    // inset under it.
     gateMode.setBounds (top.getX() + 14, top.getY() + 10, gateMode.idealWidth(), SegmentedSwitch::height);
-
-    // The chevron on the bell's crown.
-    expand.setBounds (juce::Rectangle<int> (buttonSize, buttonSize).withCentre ({ slabBounds.getCentreX(), slabBounds.getY() + 14 }));
+    timing.setBounds (top.getX() + 14, gateMode.getBottom() + 10, TimingInset::width, TimingInset::height);
 
     auto content = slabBounds.withTrimmedTop (ControlSlab::bell + ControlSlab::paddingTop)
                        .withTrimmedBottom (ControlSlab::paddingBottom)
                        .reduced (ControlSlab::paddingSide, 0);
-    auto advanced = content.removeFromTop (advancedHeight).withTrimmedBottom (advancedGap);
-    auto row = content; // bigRow tall; every label on its bottom
-
-    // Each small knob's face centre, so a switch beside it lines up with it.
-    const auto faceCentreY = [] (juce::Rectangle<int> r) {
-        return r.getBottom() - LabelledKnob::labelHeight - LabelledKnob::labelGap - static_cast<int> (staple::tokens::knob::q) / 2;
-    };
-
     std::vector<juce::Rectangle<int>> dividers;
-    const auto divide = [&] (int x, juce::Rectangle<int> r) {
-        dividers.push_back (juce::Rectangle<int> (x - slabBounds.getX(), r.getY() - slabBounds.getY(), 1, r.getHeight()));
-    };
-
-    thresholdKnob->setBounds (row.removeFromLeft (heroColumn));
-    rangeKnob->setBounds (row.removeFromLeft (heroColumn));
-    releaseKnob->setBounds (row.removeFromLeft (heroColumn));
-    divide (row.getX() + dividerSpace / 2, row);
-    row.removeFromLeft (dividerSpace);
-    attackKnob->setBounds (row.removeFromLeft (column));
-    holdKnob->setBounds (row.removeFromLeft (column));
-    ratioKnob->setBounds (row.removeFromLeft (column));
-    divide (row.getX() + dividerSpace / 2, row);
-    row.removeFromLeft (dividerSpace);
-    const auto placeFilter = [&] (juce::Button& onOff, LabelledKnob& k) {
-        onOff.setBounds (juce::Rectangle<int> (buttonSize, buttonSize).withCentre ({ row.getX() + buttonSize / 2, faceCentreY (row) }));
-        row.removeFromLeft (buttonSize);
-        k.setBounds (row.removeFromLeft (column));
-    };
-    placeFilter (keyHighPass, *highPassKnob);
-    placeFilter (keyLowPass, *lowPassKnob);
-    row.removeFromLeft (8);
-    keyListen.setBounds (juce::Rectangle<int> (buttonSize, buttonSize).withCentre ({ row.getX() + buttonSize / 2, faceCentreY (row) }));
+    const auto toSlab = [&slabBounds] (juce::Rectangle<int> r) { return r - slabBounds.getPosition(); };
+    groups.clear();
 
     if (expanded)
     {
-        // Centred over the main row, with a hairline under it.
-        const int advancedWidth = detectionSource.idealWidth() + dividerSpace + 2 * column + dividerSpace + buttonSize + column;
-        auto r = advanced.withSizeKeepingCentre (std::min (advancedWidth, advanced.getWidth()), advanced.getHeight());
-        detectionSource.setBounds (r.removeFromLeft (detectionSource.idealWidth())
-                                       .withSizeKeepingCentre (detectionSource.idealWidth(), SegmentedSwitch::height)
-                                       .withCentre ({ r.getX() - detectionSource.idealWidth() / 2, faceCentreY (advanced) }));
-        divide (r.getX() + dividerSpace / 2, r);
-        r.removeFromLeft (dividerSpace);
-        kneeKnob->setBounds (r.removeFromLeft (column));
-        hysteresisKnob->setBounds (r.removeFromLeft (column));
-        divide (r.getX() + dividerSpace / 2, r);
-        r.removeFromLeft (dividerSpace);
-        lookaheadOn.setBounds (juce::Rectangle<int> (buttonSize, buttonSize).withCentre ({ r.getX() + buttonSize / 2, faceCentreY (r) }));
-        r.removeFromLeft (buttonSize);
-        lookaheadKnob->setBounds (r.removeFromLeft (column));
-        dividers.push_back (juce::Rectangle<int> (ControlSlab::paddingSide, advanced.getBottom() + advancedGap / 2 - slabBounds.getY(),
-                                                  slabBounds.getWidth() - 2 * ControlSlab::paddingSide, 1));
+        auto advanced = content.removeFromTop (advancedHeight).withTrimmedBottom (advancedGap);
+        advanced = advanced.withSizeKeepingCentre (advancedWidth, advanced.getHeight());
+        const auto captionArea = advanced.removeFromTop (captionHeight);
+        auto row = advanced;
+        // A switch beside a knob lines up with the knob's face.
+        const auto faceY = [&row] { return row.getY() + LabelledKnob::labelHeight + LabelledKnob::gap + static_cast<int> (smallKnob) / 2; };
+        const auto place = [&row] (LabelledKnob* k) { k->setBounds (row.removeFromLeft (column).withHeight (k->idealHeight())); };
+        const auto placeButton = [&] (juce::Component& b) {
+            b.setBounds (juce::Rectangle<int> (buttonSize, buttonSize).withCentre ({ row.getX() + buttonSize / 2, faceY() }));
+            row.removeFromLeft (buttonSize);
+        };
+        const auto group = [&] (const juce::String& name, int width) {
+            groups.emplace_back (name, juce::Rectangle<int> (row.getX(), captionArea.getY(), width, captionHeight));
+        };
+        const auto divide = [&] {
+            const int x = row.getX() + groupGap / 2;
+            dividers.push_back (toSlab ({ x, captionArea.getY(), 1, captionHeight + row.getHeight() }));
+            row.removeFromLeft (groupGap);
+        };
+
+        group ("Timing", timingWidth);
+        for (auto* k : { attackKnob, holdKnob, releaseKnob })
+            place (k);
+        divide();
+        group ("Key filter", keyWidth);
+        placeButton (keyHighPass);
+        place (highPassKnob);
+        placeButton (keyLowPass);
+        place (lowPassKnob);
+        placeButton (keyListen);
+        row.removeFromLeft (gap);
+        detectionSource.setBounds (juce::Rectangle<int> (detectionSource.idealWidth(), SegmentedSwitch::height)
+                                       .withPosition (row.getX(), faceY() - SegmentedSwitch::height / 2));
+        row.removeFromLeft (detectionSource.idealWidth());
+        divide();
+        group ("Detection", detectionWidth);
+        for (auto* k : { ratioKnob, kneeKnob, hysteresisKnob })
+            place (k);
+        placeButton (lookaheadOn);
+        place (lookaheadKnob);
+
+        // A hairline between the advanced row and the main row.
+        dividers.push_back (toSlab ({ content.getX(), content.getY() - advancedGap / 2, content.getWidth(), 1 }));
     }
+
+    auto row = content.withSizeKeepingCentre (mainWidth, content.getHeight());
+    thresholdHero.setBounds (row.removeFromLeft (HeroControl::width).withHeight (heroRow));
+    row.removeFromLeft (groupGap);
+    depthHero.setBounds (row.removeFromLeft (HeroControl::width).withHeight (heroRow));
+    row.removeFromLeft (groupGap);
+    characterHero.setBounds (row.removeFromLeft (HeroControl::width).withHeight (heroRow));
+    const int faceCentre = row.getY() + HeroControl::titleHeight + HeroControl::gap + thresholdHero.knob().getIdealSize() / 2;
+    dividers.push_back (toSlab ({ row.getX() + groupGap / 2, row.getY() + 8, 1, heroRow - 16 }));
+    row.removeFromLeft (groupGap);
+    expand.setBounds (juce::Rectangle<int> (std::min (row.getWidth(), expand.idealWidth()), PillButton::height)
+                          .withCentre ({ row.getCentreX(), faceCentre }));
 
     slab.setDividers (std::move (dividers));
 }

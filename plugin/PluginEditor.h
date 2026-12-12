@@ -6,6 +6,7 @@
 #include "plugkit/ui/EditorTick.h"
 #include "plugkit/ui/OutputReadout.h"
 #include "plugkit/ui/UiScaleMenu.h"
+#include "plugkit/ui/staple/controls/ChoiceChip.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -14,8 +15,10 @@
 namespace gate1
 {
 
-// The footer along the editor's bottom: the Output readout, draggable as Output Gain, and the UI Scale menu. It reads
-// the processor on the editor's tick.
+// The footer along the editor's bottom: at its left the Gate Source chip, as comp1's Style chip, reading "Source: Drums"
+// and opening a menu of the Sources, a pick writing that sound's starting settings (PluginProcessor::chooseSource) as
+// one undo step; at its right the Output readout, draggable as Output Gain, and the UI Scale menu. It reads the
+// processor on the editor's tick.
 class Footer final : public juce::Component, private plugkit::ui::EditorTick::Client
 {
 public:
@@ -25,6 +28,7 @@ public:
 
     plugkit::ui::OutputReadout& outputReadout() { return output; }
     plugkit::ui::UiScaleMenu& uiScaleMenu() { return uiScale; }
+    staple::ChoiceChip& sourceChip() { return source; }
 
     static constexpr int buttonSize = 28, inset = 6, gap = 8, outputWidth = 70;
 
@@ -32,6 +36,7 @@ private:
     void tick (double seconds) override;
 
     PluginProcessor& processor;
+    staple::ChoiceChip source;
     plugkit::ui::OutputReadout output;
     std::unique_ptr<juce::SliderParameterAttachment> outputGainAttachment;
     plugkit::ui::UiScaleMenu uiScale;
