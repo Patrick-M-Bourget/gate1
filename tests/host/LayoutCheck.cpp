@@ -1,8 +1,9 @@
 // Loads a built gate1 the way a host does, through its format wrapper (VST3 or AU), and checks it plays on a mono and
 // a stereo track with a stereo, mono or no Sidechain: each layout must load, play its input with Output Gain applied,
 // and, with Detection Source External, let a loud Sidechain hold the Gate open and a silent one close it by Gate Range.
-// So the host's Sidechain reaches the Gate on every layout. Run by plugkit's check harness (validate), which looks for
-// it as gate1_sidechain_routing_check. Adapted from comp1's tests/host/SidechainRoutingCheck.cpp (comp1 at 1b33045).
+// So the host's Sidechain reaches the Gate on every layout; through AU, Sidechain off is not applicable (see main()).
+// Run by plugkit's check harness (validate), which looks for it as gate1_sidechain_routing_check. Adapted from comp1's
+// tests/host/SidechainRoutingCheck.cpp (comp1 at 1b33045).
 //
 //   gate1_sidechain_routing_check <path to gate1.vst3>
 //   gate1_sidechain_routing_check AU   (the AU must be installed and registered)
@@ -141,8 +142,16 @@ int main (int argc, char* argv[])
                                      + (sidechain.isDisabled() ? juce::String ("off") : sidechain.getDescription());
             if (! plugin->setBusesLayout (layout))
             {
-                std::cout << "  FAIL  " << description << ": layout refused\n";
-                ++failures;
+                // An AU has no disabled bus: its input elements are fixed in number and each always has a stream
+                // format of one channel or more, so JUCE's AU wrapper enables every bus and refuses a 0-channel
+                // format on the Sidechain's element. A host leaves the element unconnected instead, and the wrapper
+                // hands the plugin silence on it. So Sidechain off is not applicable through AU, and counts as
+                // neither a pass nor a failure. Any other format must take the layout. (comp1's
+                // SidechainRoutingCheck.cpp, at f5b4b5b.)
+                const bool notApplicable = sidechain.isDisabled() && plugin->getPluginDescription().pluginFormatName == "AudioUnit";
+                std::cout << (notApplicable ? "  n/a   " : "  FAIL  ") << description
+                          << (notApplicable ? ": AU has no disabled bus\n" : ": layout refused\n");
+                failures += notApplicable ? 0 : 1;
                 continue;
             }
             plugin->prepareToPlay (sampleRate, blockSize);
