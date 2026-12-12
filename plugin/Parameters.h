@@ -3,6 +3,7 @@
 // gate1's host parameters: their IDs, which are permanent once released (hosts save sessions and automation by
 // them), their layout, and the Engine's Settings read from them on the audio thread.
 
+#include "Sources.h"
 #include "gate1/Settings.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -12,16 +13,19 @@
 namespace gate1::parameters
 {
 
-// The sound the Gate is set up for (Sources.h): the editor's, as the Engine never reads it.
+// The sound the Gate is set up for (Sources.h), which gives Gate Character its path.
 inline constexpr const char* sourceId = "gate_source";
 // The Gate's, in the order hosts list them.
 inline constexpr const char* gateModeId = "gate_mode";
 inline constexpr const char* thresholdId = "gate_threshold";
 inline constexpr const char* rangeId = "gate_range";
 inline constexpr const char* ratioId = "gate_ratio";
-inline constexpr const char* attackId = "gate_attack";
-inline constexpr const char* holdId = "gate_hold";
-inline constexpr const char* releaseId = "gate_release";
+// Gate Character (0 Tight to 1 Natural) sets Gate Attack, Gate Hold and Gate Release together along the Gate Source's
+// path (Sources.h); the three trims (-1 to +1, 0 none) nudge each from there.
+inline constexpr const char* characterId = "gate_character";
+inline constexpr const char* attackTrimId = "gate_attack_trim";
+inline constexpr const char* holdTrimId = "gate_hold_trim";
+inline constexpr const char* releaseTrimId = "gate_release_trim";
 inline constexpr const char* kneeId = "gate_knee";
 inline constexpr const char* hysteresisId = "gate_hysteresis";
 inline constexpr const char* lookaheadOnId = "gate_lookahead_on";
@@ -45,15 +49,19 @@ class SettingsReader
 public:
     explicit SettingsReader (juce::AudioProcessorValueTreeState& parameters);
     Settings read() const;
+    // Gate Attack, Gate Hold and Gate Release before the trims: where Gate Character sits on the Gate Source's path.
+    Timing untrimmed() const;
 
 private:
     std::atomic<float>* gateMode;
     std::atomic<float>* threshold;
     std::atomic<float>* range;
     std::atomic<float>* ratio;
-    std::atomic<float>* attack;
-    std::atomic<float>* hold;
-    std::atomic<float>* release;
+    std::atomic<float>* source;
+    std::atomic<float>* character;
+    std::atomic<float>* attackTrim;
+    std::atomic<float>* holdTrim;
+    std::atomic<float>* releaseTrim;
     std::atomic<float>* knee;
     std::atomic<float>* hysteresis;
     std::atomic<float>* lookaheadOn;

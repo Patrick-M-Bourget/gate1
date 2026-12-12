@@ -5,17 +5,18 @@
 // rising into the graph's fading lower edge.
 //
 // Up front, only what someone new to gates needs, each with its value and a line saying what it does: Gate Threshold,
-// Depth (Gate Range) and Character (Gate Attack, Gate Hold and Gate Release together, Tight to Natural, on the Gate
-// Source's range). The Gate Source itself is the footer's chip. The gate is also set on the graph, as comp1's display
+// Depth (Gate Range) and Character (Gate Character: Gate Attack, Gate Hold and Gate Release together, Tight to Natural,
+// along the Gate Source's path, on which every Factory Preset is a point). The Gate Source itself is the footer's chip. The gate is also set on the graph, as comp1's display
 // sets its compressor: Gate Threshold is a line dragged up and down, Depth a handle under it whose drop shows how far
 // the gaps go down, and the Timing inset in the graph's corner draws the Gate opening and closing, with a handle each
-// for Gate Attack, Gate Hold and Gate Release. Gate Mode, picked once per use, sits in the graph's top-left corner
+// for the Gate's attack, hold and release. Gate Mode, picked once per use, sits in the graph's top-left corner
 // beside the Gate's state.
 //
-// "Show advanced" opens the advanced row above the main row, every other control in three groups: Timing (Gate
-// Attack, Gate Hold, Gate Release), Key filter (the key's Low cut and High cut with their switches, Key Listen and
-// Detection Source) and Detection (Gate Ratio, Gate Knee, Hysteresis, Gate Lookahead with its switch). Turning one of
-// the Timing knobs takes Character off its range: it then reads "Custom".
+// "Show advanced" opens the advanced row above the main row, every other control in three groups: Timing (the trims
+// Gate Attack Trim, Gate Hold Trim and Gate Release Trim, each nudging its time up or down from wherever Character
+// sets it and reading the time that results), Key filter (the key's Low cut and High cut with their switches, Key
+// Listen and Detection Source) and Detection (Gate Ratio, Gate Knee, Hysteresis, Gate Lookahead with its switch).
+// Character keeps its meaning whatever the trims do: it never reads anything but where it sits.
 
 #include "PluginProcessor.h"
 #include "plugkit/ui/EditorTick.h"
@@ -41,11 +42,14 @@ namespace gate1
 // A parameter's value as the controls read it: "1.0 ms", "120 ms", "1.5 kHz", "-40 dB", "Full" (an infinite Gate
 // Ratio) or "2.0:1".
 juce::String readoutText (const juce::String& parameterId, double plain);
-// Character's reading: "Tight", "Fairly tight", "Balanced", "Fairly natural", "Natural", or "Custom" off its range.
-juce::String characterText (std::optional<double> character);
+// A time as the Timing controls read it: "0.05 ms", "40 ms".
+juce::String timeText (double ms);
+// Character's reading: "Tight", "Fairly tight", "Balanced", "Fairly natural" or "Natural".
+juce::String characterText (double character);
 
-// A small knob on one host parameter for the advanced row: its name above, the knob, and its value under it in amber,
-// or "Off" while off() says so (a filter or Lookahead switched off), the knob dimmed. The knob is named, titled and
+// A small knob on one host parameter for the advanced row: its name above, the knob, and its value under it in amber
+// (or what text() says, where set: a trim reads the time it results in), or "Off" while off() says so (a filter or
+// Lookahead switched off), the knob dimmed. The knob is named, titled and
 // tooltipped with the parameter's name, as a test finds it.
 class LabelledKnob final : public juce::Component
 {
@@ -55,6 +59,7 @@ public:
     staple::Knob& knob() { return dial; }
     juce::String valueText() const;
     std::function<bool()> off;
+    std::function<juce::String()> text;
 
     void resized() override;
     void paint (juce::Graphics& g) override;
@@ -148,6 +153,9 @@ public:
     std::optional<float> position() const;
     // The pill that reads the value, in this component's coordinates.
     juce::Rectangle<float> pillBounds() const;
+    // An area the pill moves right of when the line passes through it (the Timing inset), in this component's
+    // coordinates.
+    void keepPillClearOf (juce::Rectangle<float> area) { clearOf = area; }
 
     void paint (juce::Graphics& g) override;
     bool hitTest (int x, int y) override;
@@ -170,6 +178,7 @@ private:
     juce::ParameterAttachment attachment;
     double shownDb = 0.0;
     float dragStartDb = 0.0f;
+    juce::Rectangle<float> clearOf;
     bool hovered = false, dragging = false;
 };
 
@@ -238,10 +247,10 @@ private:
 };
 
 // The Timing inset, in the graph's top-left corner under Gate Mode: the Gate opening and closing as a shape, rising
-// over Gate Attack, held open over Gate Hold once the sound falls under Gate Threshold, and falling over Gate Release,
-// in three equal parts, each part's handle placed along it by its parameter's travel (as its knob turns). Dragging a
-// handle left and right sets its parameter (Shift for fine), one gesture, one undo step; a double-click sets it back
-// to its default. Each part is captioned with its name and value. Only the handles take the mouse, so a press anywhere
+// over its attack, held open over its hold once the sound falls under Gate Threshold, and falling over its release, in
+// three equal parts, each part's handle placed along it by that time (as a time knob would turn: log for attack and
+// release). Dragging a handle left and right moves that time, by its trim from where Character sets it (Shift for
+// fine), one gesture, one undo step, stopping where the trim does; a double-click takes the trim off. Each part is captioned with its name and value. Only the handles take the mouse, so a press anywhere
 // else passes through to the graph; a screen reader skips it, the advanced row's knobs being the same controls.
 class TimingInset final : public juce::Component, private plugkit::ui::EditorTick::Client
 {
@@ -276,10 +285,15 @@ private:
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
     std::optional<Handle> handleAt (juce::Point<float> p) const;
     juce::RangedAudioParameter& parameterOf (Handle which) const;
+    // The times the Gate uses now, and where each sits along its part (0 to 1).
+    std::array<double, 3> times() const;
+    static float positionOf (size_t which, double ms);
+    static double timeAt (size_t which, float position);
 
     PluginProcessor& processor;
-    std::array<juce::RangedAudioParameter*, 3> parameters;
-    std::array<float, 3> shown {}; // each parameter's normalised value, as drawn
+    std::array<juce::RangedAudioParameter*, 3> parameters; // the trims
+    std::array<float, 3> shown {};                         // each time's position along its part, as drawn
+    std::array<double, 3> shownMs {};
     std::optional<Handle> hovered, dragging;
     float dragFrom = 0.0f;
 };
@@ -312,7 +326,8 @@ public:
     HeroControl& thresholdControl() { return thresholdHero; }
     HeroControl& depthControl() { return depthHero; }
     HeroControl& characterControl() { return characterHero; }
-    // The knob on the host parameter with this ID: Gate Threshold's and Gate Range's are the main row's.
+    // The knob on the host parameter with this ID: Gate Threshold's, Gate Range's and Gate Character's are the main
+    // row's.
     staple::Knob& knob (const juce::String& parameterId);
     LabelledKnob& advancedKnob (const juce::String& parameterId);
     SegmentedSwitch& gateModeSwitch() { return gateMode; }
@@ -329,13 +344,12 @@ public:
     static constexpr int graphUnderBell = 34;
 
 private:
-    // Follows the Character, dims what does nothing (Gate Ratio and Gate Knee in Duck, a filter or Lookahead switched
+    // Reads Character, dims what does nothing (Gate Ratio and Gate Knee in Duck, a filter or Lookahead switched
     // off), follows Key Listen, and reads the Gate's state.
     void tick (double) override;
     LabelledKnob& addKnob (const juce::String& parameterId, const juce::String& label);
     juce::RangedAudioParameter& parameter (const juce::String& id);
     void setUpToggle (staple::IconButton& button);
-    void characterMoved();
     // Where the Gate's state is drawn.
     juce::Rectangle<float> stateArea() const;
     // The advanced row's groups, for their captions: name and area.
@@ -355,8 +369,7 @@ private:
 
     SegmentedSwitch gateMode, detectionSource;
     HeroControl thresholdHero, depthHero, characterHero;
-    juce::SliderParameterAttachment thresholdAttachment, depthAttachment;
-    bool characterEditing = false;
+    juce::SliderParameterAttachment thresholdAttachment, depthAttachment, characterAttachment;
     PillButton expand { "Show advanced" };
     staple::IconButton keyHighPass { "Key High-Pass", staple::Icon::lowCut };
     staple::IconButton keyLowPass { "Key Low-Pass", staple::Icon::highCut };

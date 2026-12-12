@@ -2,6 +2,7 @@
 
 #include "Sources.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -30,14 +31,6 @@ juce::NormalisableRange<float> logRange (ParameterRange range)
                  return static_cast<float> (std::log (double { value } / start) / std::log (double { end } / start));
              },
              [] (float, float, float value) { return value; } };
-}
-
-// A range from 0 that gives its low end more travel: halfway is centre. As comp1's Hold.
-juce::NormalisableRange<float> skewedRange (ParameterRange range, float centre)
-{
-    auto skewed = linearRange (range);
-    skewed.setSkewForCentre (centre);
-    return skewed;
 }
 
 // Gate Ratio, 1.5:1 to ∞:1: the travel is even in 1 - 1/Gate Ratio, the share of each dB under Gate Threshold the
@@ -72,6 +65,25 @@ juce::AudioParameterFloatAttributes withText (int decimals, const juce::String& 
         .withLabel (label)
         .withStringFromValueFunction ([decimals] (float value, int) { return juce::String (value, decimals); })
         .withValueFromStringFunction ([] (const juce::String& text) { return text.getFloatValue(); });
+}
+
+// Gate Character's text: 0.00 to 1.00, Tight to Natural.
+juce::AudioParameterFloatAttributes characterText()
+{
+    return juce::AudioParameterFloatAttributes()
+        .withStringFromValueFunction ([] (float value, int) { return juce::String (value, 2); })
+        .withValueFromStringFunction ([] (const juce::String& text) { return text.getFloatValue(); });
+}
+
+// A trim's text: how many times it multiplies its time, "x0.25" to "x4.00", which reads back to the same trim.
+juce::AudioParameterFloatAttributes trimText()
+{
+    return juce::AudioParameterFloatAttributes()
+        .withStringFromValueFunction ([] (float value, int) { return "x" + juce::String (std::pow (trimBase, double { value }), 2); })
+        .withValueFromStringFunction ([] (const juce::String& text) {
+            const double times = text.trim().trimCharactersAtStart ("x").getDoubleValue();
+            return times > 0.0 ? static_cast<float> (std::clamp (std::log (times) / std::log (trimBase), trimLow, trimHigh)) : 0.0f;
+        });
 }
 
 // Gate Ratio's text: ∞ at the top, which inf reads as too.
@@ -110,8 +122,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     namespace ranges = parameterRanges;
     const Settings defaults;
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
-    // Gate Source first: the sound the Gate is set up for. The Engine doesn't read it; picking one in the editor writes
-    // that sound's starting settings (Sources.h).
+    // Gate Source first: the sound the Gate is set up for. It gives Gate Character its path; picking one in the editor
+    // writes that sound's starting settings (Sources.h).
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { sourceId, 1 }, "Gate Source", sourceNames(), 0));
     // The choices are GateMode's and DetectionSource's, in their order, which sessions save by index: it never changes.
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { gateModeId, 1 },
@@ -121,9 +133,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                 floatParameter (thresholdId, "Gate Threshold", linearRange (ranges::threshold), defaults.thresholdDb, withText (2, "dB")),
                 floatParameter (rangeId, "Gate Range", linearRange (ranges::range), defaults.rangeDb, withText (2, "dB")),
                 floatParameter (ratioId, "Gate Ratio", ratioRange(), defaults.ratio, ratioText()),
-                floatParameter (attackId, "Gate Attack", logRange (ranges::attack), defaults.attackMs, withText (3, "ms")),
-                floatParameter (holdId, "Gate Hold", skewedRange (ranges::hold, 50.0f), defaults.holdMs, withText (1, "ms")),
-                floatParameter (releaseId, "Gate Release", logRange (ranges::release), defaults.releaseMs, withText (1, "ms")),
+                floatParameter (characterId, "Gate Character", { 0.0f, 1.0f }, defaultCharacter, characterText()),
+                floatParameter (attackTrimId, "Gate Attack Trim", { static_cast<float> (trimLow), static_cast<float> (trimHigh) }, 0.0, trimText()),
+                floatParameter (holdTrimId, "Gate Hold Trim", { static_cast<float> (trimLow), static_cast<float> (trimHigh) }, 0.0, trimText()),
+                floatParameter (releaseTrimId, "Gate Release Trim", { static_cast<float> (trimLow), static_cast<float> (trimHigh) }, 0.0, trimText()),
                 floatParameter (kneeId, "Gate Knee", linearRange (ranges::knee), defaults.kneeDb, withText (2, "dB")),
                 floatParameter (hysteresisId, "Hysteresis", linearRange (ranges::hysteresis), defaults.hysteresisDb, withText (2, "dB")),
                 onOff (lookaheadOnId, "Gate Lookahead On", defaults.lookaheadOn),
@@ -146,9 +159,11 @@ SettingsReader::SettingsReader (juce::AudioProcessorValueTreeState& parameters)
       threshold (parameters.getRawParameterValue (thresholdId)),
       range (parameters.getRawParameterValue (rangeId)),
       ratio (parameters.getRawParameterValue (ratioId)),
-      attack (parameters.getRawParameterValue (attackId)),
-      hold (parameters.getRawParameterValue (holdId)),
-      release (parameters.getRawParameterValue (releaseId)),
+      source (parameters.getRawParameterValue (sourceId)),
+      character (parameters.getRawParameterValue (characterId)),
+      attackTrim (parameters.getRawParameterValue (attackTrimId)),
+      holdTrim (parameters.getRawParameterValue (holdTrimId)),
+      releaseTrim (parameters.getRawParameterValue (releaseTrimId)),
       knee (parameters.getRawParameterValue (kneeId)),
       hysteresis (parameters.getRawParameterValue (hysteresisId)),
       lookaheadOn (parameters.getRawParameterValue (lookaheadOnId)),
@@ -163,18 +178,25 @@ SettingsReader::SettingsReader (juce::AudioProcessorValueTreeState& parameters)
 {
 }
 
+Timing SettingsReader::untrimmed() const
+{
+    const int index = std::clamp (static_cast<int> (std::lround (source->load())), 0, sourceCount - 1);
+    return timingAt (static_cast<Source> (index), static_cast<double> (character->load()));
+}
+
 Settings SettingsReader::read() const
 {
     const auto plain = [] (const std::atomic<float>* value) { return static_cast<double> (value->load()); };
+    const auto timing = trimmed (untrimmed(), { plain (attackTrim), plain (holdTrim), plain (releaseTrim) });
     const auto on = [] (const std::atomic<float>* value) { return value->load() >= 0.5f; };
     const auto choice = [] (const std::atomic<float>* value) { return static_cast<int> (std::lround (value->load())); };
     return { .gateMode = choice (gateMode) == 1 ? plugkit::dynamics::GateMode::Duck : plugkit::dynamics::GateMode::Gate,
              .thresholdDb = plain (threshold),
              .rangeDb = plain (range),
              .ratio = plain (ratio),
-             .attackMs = plain (attack),
-             .holdMs = plain (hold),
-             .releaseMs = plain (release),
+             .attackMs = timing.attackMs,
+             .holdMs = timing.holdMs,
+             .releaseMs = timing.releaseMs,
              .kneeDb = plain (knee),
              .hysteresisDb = plain (hysteresis),
              .lookaheadOn = on (lookaheadOn),

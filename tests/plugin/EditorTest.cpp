@@ -86,39 +86,80 @@ TEST_CASE ("The footer's Source chip picks the Gate Source and writes its settin
     const auto middle = gate1::timingAt (gate1::Source::vocals, gate1::defaultCharacter);
     CHECK_THAT (host.value (ids::ratioId), WithinAbs (vocals.ratio, 1e-3));
     CHECK_THAT (host.value (ids::kneeId), WithinAbs (vocals.kneeDb, 1e-3));
-    CHECK_THAT (host.value (ids::attackId), WithinAbs (middle.attackMs, middle.attackMs * 0.01));
-    CHECK_THAT (host.value (ids::releaseId), WithinAbs (middle.releaseMs, middle.releaseMs * 0.01));
+    CHECK_THAT (host.value (ids::characterId), WithinAbs (gate1::defaultCharacter, 1e-6));
+    CHECK_THAT (host.processor.heldSettings().attackMs, WithinAbs (middle.attackMs, 1e-9));
+    CHECK_THAT (host.processor.heldSettings().releaseMs, WithinAbs (middle.releaseMs, 1e-9));
     CHECK (host.value (ids::keyHighPassOnId) > 0.5f);
     // Gate Threshold and Gate Range are the track's, not the source's: they stay.
     CHECK_THAT (host.value (ids::thresholdId), WithinAbs (-33.0, 1e-3));
     CHECK (host.processor.session().editHistory().undoSteps() == steps + 1);
-    CHECK (host.processor.heldCharacter().has_value());
 }
 
-TEST_CASE ("Each Gate Source's Character runs from tight to natural, and reads back from its timing")
+TEST_CASE ("Picking a Gate Source puts Character in the middle of its path and takes the timing trims off")
+{
+    using Catch::Matchers::WithinAbs;
+    namespace ids = gate1::parameters;
+    Editor host;
+    host.set (ids::characterId, 0.1f);
+    host.set (ids::holdTrimId, 0.5f);
+    host.processor.chooseSource (gate1::Source::bass);
+    host.settle();
+    CHECK_THAT (host.value (ids::characterId), WithinAbs (gate1::defaultCharacter, 1e-6));
+    CHECK_THAT (host.value (ids::holdTrimId), WithinAbs (0.0, 1e-6));
+    CHECK_THAT (host.processor.heldSettings().holdMs, WithinAbs (gate1::timingAt (gate1::Source::bass, gate1::defaultCharacter).holdMs, 1e-9));
+}
+
+TEST_CASE ("Each Gate Source's Character path runs from tight to natural through its knots, every time only ever growing")
 {
     for (int i = 0; i < gate1::sourceCount; ++i)
     {
         const auto source = static_cast<gate1::Source> (i);
         CAPTURE (gate1::sourceNames()[i]);
+        const auto& s = gate1::settingsOf (source);
+        REQUIRE (s.knotCount >= 2);
+        CHECK (juce::exactlyEqual (s.knots[0].character, 0.0));
+        CHECK (juce::exactlyEqual (s.knots[static_cast<size_t> (s.knotCount - 1)].character, 1.0));
+        // Each knot is on the path exactly.
+        for (int k = 0; k < s.knotCount; ++k)
+        {
+            const auto& knot = s.knots[static_cast<size_t> (k)];
+            const auto at = gate1::timingAt (source, knot.character);
+            CHECK (std::abs (at.attackMs - knot.timing.attackMs) < 1.0e-9);
+            CHECK (std::abs (at.holdMs - knot.timing.holdMs) < 1.0e-9);
+            CHECK (std::abs (at.releaseMs - knot.timing.releaseMs) < 1.0e-9);
+        }
+        // Turning toward Natural never makes any time shorter, and the ends differ.
+        gate1::Timing last = gate1::timingAt (source, 0.0);
+        for (int step = 1; step <= 100; ++step)
+        {
+            const auto now = gate1::timingAt (source, step / 100.0);
+            CHECK (now.attackMs >= last.attackMs - 1.0e-12);
+            CHECK (now.holdMs >= last.holdMs - 1.0e-12);
+            CHECK (now.releaseMs >= last.releaseMs - 1.0e-12);
+            last = now;
+        }
         const auto tight = gate1::timingAt (source, 0.0), natural = gate1::timingAt (source, 1.0);
         CHECK (tight.attackMs < natural.attackMs);
         CHECK (tight.holdMs < natural.holdMs);
         CHECK (tight.releaseMs < natural.releaseMs);
-        for (const double c : { 0.0, 0.25, 0.5, 0.9, 1.0 })
-        {
-            const auto back = gate1::characterOf (source, gate1::timingAt (source, c));
-            REQUIRE (back.has_value());
-            CHECK (std::abs (*back - c) < 1.0e-6);
-        }
-        // Off the range: Custom.
-        auto off = gate1::timingAt (source, 0.5);
-        off.holdMs *= 4.0;
-        CHECK_FALSE (gate1::characterOf (source, off).has_value());
     }
-    // Drums' middle is the plugin's defaults, so a fresh gate1 reads Balanced.
-    const auto drums = gate1::timingAt (gate1::Source::drums, gate1::defaultCharacter);
-    CHECK (std::abs (drums.attackMs - 1.0) < 1.0e-9);
-    CHECK (std::abs (drums.holdMs - 20.0) < 1.0e-9);
-    CHECK (std::abs (drums.releaseMs - 100.0) < 1.0e-9);
+}
+
+TEST_CASE ("A trim multiplies its time by up to four either way, inside the time's range")
+{
+    const gate1::Timing base { 1.0, 50.0, 200.0 };
+    const auto none = gate1::trimmed (base, {});
+    CHECK (std::abs (none.holdMs - 50.0) < 1.0e-12);
+    const auto up = gate1::trimmed (base, { 1.0, 0.5, -1.0 });
+    CHECK (std::abs (up.attackMs - 4.0) < 1.0e-12);
+    CHECK (std::abs (up.holdMs - 100.0) < 1.0e-12);
+    CHECK (std::abs (up.releaseMs - 50.0) < 1.0e-12);
+    // Past the trim's ends: kept at them. Past a time's range: kept inside it.
+    CHECK (std::abs (gate1::trimmed (base, { 3.0, 0.0, 0.0 }).attackMs - 4.0) < 1.0e-12);
+    CHECK (std::abs (gate1::trimmed ({ 0.02, 1.0, 10.0 }, { -1.0, 0.0, -1.0 }).attackMs - gate1::parameterRanges::attack.low) < 1.0e-12);
+    CHECK (std::abs (gate1::trimmed ({ 0.02, 1.0, 10.0 }, { -1.0, 0.0, -1.0 }).releaseMs - gate1::parameterRanges::release.low) < 1.0e-12);
+    // And back: the trim that moves one time to another.
+    CHECK (std::abs (gate1::trimFor (100.0, 200.0) - 0.5) < 1.0e-12);
+    CHECK (juce::exactlyEqual (gate1::trimFor (100.0, 10000.0), gate1::trimHigh));
+    CHECK (juce::exactlyEqual (gate1::trimFor (100.0, 1.0), gate1::trimLow));
 }

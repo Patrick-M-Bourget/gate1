@@ -40,8 +40,9 @@ TEST_CASE ("A saved session restores every parameter in a new instance")
     // Each parameter away from its default, at a value its travel holds exactly enough to survive the round trip.
     const std::pair<const char*, float> values[] = {
         { ids::sourceId, 2.0f },           { ids::gateModeId, 1.0f },         { ids::thresholdId, -52.5f },     { ids::rangeId, 72.0f },
-        { ids::ratioId, 3.0f },            { ids::attackId, 0.25f },         { ids::holdId, 150.0f },
-        { ids::releaseId, 640.0f },        { ids::kneeId, 9.0f },            { ids::hysteresisId, 3.5f },
+        { ids::ratioId, 3.0f },            { ids::characterId, 0.25f },      { ids::attackTrimId, -0.5f },
+        { ids::holdTrimId, 0.25f },        { ids::releaseTrimId, 0.75f },    { ids::kneeId, 9.0f },
+        { ids::hysteresisId, 3.5f },
         { ids::lookaheadOnId, 1.0f },      { ids::lookaheadId, 4.5f },       { ids::detectionSourceId, 1.0f },
         { ids::keyHighPassOnId, 1.0f },    { ids::keyHighPassId, 180.0f },   { ids::keyLowPassOnId, 1.0f },
         { ids::keyLowPassId, 6000.0f },    { ids::outputGainId, -7.5f },     { ids::globalBypassId, 1.0f },

@@ -103,18 +103,13 @@ public:
     bool expandedView() const { return expanded; }
     void setExpandedView (bool on) { expanded = on; }
 
-    // Picks a Gate Source: writes it and its starting settings (Sources.h), Gate Attack, Gate Hold and Gate Release at
-    // the middle of its Character, as one undo step inside gestures. Message thread.
+    // Picks a Gate Source: writes it and its starting settings (Sources.h), Gate Character at the middle of its path
+    // and the timing trims at none, as one undo step inside gestures. Message thread.
     void chooseSource (Source source);
-    // Moves Gate Attack, Gate Hold and Gate Release to character (0 Tight, 1 Natural) on the Gate Source's range,
-    // inside gestures the caller opens (beginCharacterEdit, endCharacterEdit), so a drag is one undo step.
-    void beginCharacterEdit();
-    void setCharacter (double character);
-    void endCharacterEdit();
-    // The Gate Source the host parameter holds, and where Gate Attack, Gate Hold and Gate Release sit on its Character
-    // range: nothing when they are set apart from it ("Custom").
+    // The Gate Source and Gate Character the host parameters hold, and the timing Character gives before the trims.
     Source heldSource() const;
-    std::optional<double> heldCharacter() const;
+    double heldCharacter() const;
+    Timing heldUntrimmedTiming() const;
 
     // Global Bypass's raw value, which the Level and Gain Reduction Graph dims its Gain Reduction by.
     const std::atomic<float>& globalBypassValue() const { return *parameters.getRawParameterValue (parameters::globalBypassId); }

@@ -43,25 +43,24 @@ juce::String readoutText (const juce::String& id, double plain)
         return std::isinf (plain) ? juce::String ("Full") : juce::String (plain, 1) + ":1";
     if (id == ids::keyHighPassId || id == ids::keyLowPassId)
         return plain >= 1000.0 ? number (plain / 1000.0) + " kHz" : juce::String (juce::roundToInt (plain)) + " Hz";
-    if (id == ids::attackId || id == ids::holdId || id == ids::releaseId || id == ids::lookaheadId)
-        return number (plain) + " ms";
+    if (id == ids::lookaheadId)
+        return timeText (plain);
     if (id == ids::rangeId)
         return signedDb (-plain);
     return (id == ids::thresholdId ? signedDb (plain) : number (plain) + " dB");
 }
 
-juce::String characterText (std::optional<double> character)
+juce::String timeText (double ms) { return number (ms) + " ms"; }
+
+juce::String characterText (double c)
 {
-    if (! character)
-        return "Custom";
-    const double c = *character;
     return c < 0.2 ? "Tight" : c < 0.4 ? "Fairly tight" : c < 0.6 ? "Balanced" : c < 0.8 ? "Fairly natural" : "Natural";
 }
 
 // ---- LabelledKnob ----------------------------------------------------------------------------------------------
 
-LabelledKnob::LabelledKnob (juce::RangedAudioParameter& p, const juce::String& text, float diameter)
-    : parameter (p), dial (diameter, p.getName (64)), attachment (p, dial), label (text)
+LabelledKnob::LabelledKnob (juce::RangedAudioParameter& p, const juce::String& labelText, float diameter)
+    : parameter (p), dial (diameter, p.getName (64)), attachment (p, dial), label (labelText)
 {
     setName (p.getName (64));
     dial.setTitle (p.getName (64));
@@ -75,6 +74,8 @@ juce::String LabelledKnob::valueText() const
 {
     if (off != nullptr && off())
         return "Off";
+    if (text != nullptr)
+        return text();
     return readoutText (parameter.getParameterID(), parameter.convertFrom0to1 (parameter.getValue()));
 }
 
@@ -339,7 +340,10 @@ juce::Rectangle<float> ThresholdLine::pillBounds() const
 {
     const float width = static_cast<float> (staple::textWidth (pillFont(), dbText (shownDb))) + 18.0f;
     const float y = juce::jlimit (2.0f, std::max (2.0f, static_cast<float> (getHeight()) - pillHeight - 2.0f), lineY() - pillHeight / 2.0f);
-    return { pillLeft, y, width, pillHeight };
+    const juce::Rectangle<float> pill { pillLeft, y, width, pillHeight };
+    if (! clearOf.isEmpty() && pill.getBottom() > clearOf.getY() && pill.getY() < clearOf.getBottom())
+        return pill.withX (clearOf.getRight() + 8.0f);
+    return pill;
 }
 
 void ThresholdLine::tick (double)
@@ -668,8 +672,25 @@ std::unique_ptr<juce::AccessibilityHandler> DepthLine::createAccessibilityHandle
 namespace
 {
 constexpr std::array<const char*, 3> timingNames { "Attack", "Hold", "Release" };
-constexpr std::array<const char*, 3> timingIds { ids::attackId, ids::holdId, ids::releaseId };
+constexpr std::array<const char*, 3> trimIds { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId };
 constexpr float insetPadding = 12.0f, captionBlock = 30.0f;
+
+// How each time travels along its part: as a time knob turns, log for attack and release, Hold given its low end.
+const std::array<juce::NormalisableRange<double>, 3>& timeTravel()
+{
+    namespace ranges = parameterRanges;
+    static const std::array<juce::NormalisableRange<double>, 3> travel = [] {
+        juce::NormalisableRange<double> hold { ranges::hold.low, ranges::hold.high };
+        hold.setSkewForCentre (50.0);
+        const auto logOf = [] (ParameterRange range) {
+            return juce::NormalisableRange<double> { range.low, range.high,
+                                                     [] (double start, double end, double share) { return start * std::pow (end / start, share); },
+                                                     [] (double start, double end, double value) { return std::log (value / start) / std::log (end / start); } };
+        };
+        return std::array { logOf (ranges::attack), hold, logOf (ranges::release) };
+    }();
+    return travel;
+}
 } // namespace
 
 TimingInset::TimingInset (PluginProcessor& p)
@@ -678,10 +699,29 @@ TimingInset::TimingInset (PluginProcessor& p)
     setName ("Timing Inset");
     for (size_t i = 0; i < parameters.size(); ++i)
     {
-        parameters[i] = processor.parameterState().getParameter (timingIds[i]);
+        parameters[i] = processor.parameterState().getParameter (trimIds[i]);
         jassert (parameters[i] != nullptr);
-        shown[i] = parameters[i]->getValue();
     }
+    shownMs = times();
+    for (size_t i = 0; i < shown.size(); ++i)
+        shown[i] = positionOf (i, shownMs[i]);
+}
+
+std::array<double, 3> TimingInset::times() const
+{
+    const auto settings = processor.heldSettings();
+    return { settings.attackMs, settings.holdMs, settings.releaseMs };
+}
+
+float TimingInset::positionOf (size_t which, double ms)
+{
+    const auto& travel = timeTravel()[which];
+    return static_cast<float> (travel.convertTo0to1 (travel.snapToLegalValue (ms)));
+}
+
+double TimingInset::timeAt (size_t which, float position)
+{
+    return timeTravel()[which].convertFrom0to1 (juce::jlimit (0.0, 1.0, static_cast<double> (position)));
 }
 
 TimingInset::~TimingInset() = default;
@@ -713,18 +753,15 @@ juce::Point<float> TimingInset::handleCentre (Handle which) const
 
 void TimingInset::tick (double)
 {
-    bool changed = false;
-    for (size_t i = 0; i < parameters.size(); ++i)
-    {
-        const float now = parameters[i]->getValue();
-        if (! juce::exactlyEqual (now, shown[i]))
-        {
-            shown[i] = now;
-            changed = true;
-        }
-    }
-    if (changed)
-        repaint();
+    if (dragging)
+        return;
+    const auto now = times();
+    if (now == shownMs)
+        return;
+    shownMs = now;
+    for (size_t i = 0; i < shown.size(); ++i)
+        shown[i] = positionOf (i, shownMs[i]);
+    repaint();
 }
 
 void TimingInset::paint (juce::Graphics& g)
@@ -782,10 +819,9 @@ void TimingInset::paint (juce::Graphics& g)
         g.setFont (staple::labelFont().withExtraKerningFactor (size::capsTracking));
         g.setColour (lit ? colour::text1 : colour::text3);
         g.drawText (juce::String (timingNames[i]).toUpperCase(), caption, juce::Justification::centred, false);
-        auto& p = parameterOf (which);
         g.setFont (staple::font (size::fs2, staple::Weight::semiBold));
         g.setColour (colour::curveMain);
-        g.drawText (readoutText (timingIds[i], p.convertFrom0to1 (p.getValue())), caption.translated (0.0f, 13.0f), juce::Justification::centred,
+        g.drawText (timeText (shownMs[i]), caption.translated (0.0f, 13.0f), juce::Justification::centred,
                     false);
     }
 
@@ -836,9 +872,8 @@ void TimingInset::mouseDown (const juce::MouseEvent& e)
     dragging = handleAt (e.position);
     if (! dragging)
         return;
-    auto& p = parameterOf (*dragging);
-    dragFrom = p.getValue();
-    p.beginChangeGesture();
+    dragFrom = shown[static_cast<size_t> (*dragging)];
+    parameterOf (*dragging).beginChangeGesture();
     repaint();
 }
 
@@ -846,12 +881,18 @@ void TimingInset::mouseDrag (const juce::MouseEvent& e)
 {
     if (! dragging)
         return;
-    // Across one part is the parameter's whole travel, as its knob turns.
+    // Across one part is the time's whole travel; the handle follows the pointer until the trim runs out.
+    const auto which = static_cast<size_t> (*dragging);
     const float third = plotArea().getWidth() / 3.0f;
     const float scale = e.mods.isShiftDown() ? 0.25f : 1.0f;
-    const float value = juce::jlimit (0.0f, 1.0f, dragFrom + static_cast<float> (e.getDistanceFromDragStartX()) / third * scale);
-    parameterOf (*dragging).setValueNotifyingHost (value);
-    shown[static_cast<size_t> (*dragging)] = value;
+    const float position = juce::jlimit (0.0f, 1.0f, dragFrom + static_cast<float> (e.getDistanceFromDragStartX()) / third * scale);
+    const auto base = processor.heldUntrimmedTiming();
+    const std::array baseMs { base.attackMs, base.holdMs, base.releaseMs };
+    const double trim = trimFor (baseMs[which], timeAt (which, position));
+    auto& p = parameterOf (*dragging);
+    p.setValueNotifyingHost (p.convertTo0to1 (static_cast<float> (trim)));
+    shownMs = times();
+    shown[which] = positionOf (which, shownMs[which]);
     repaint();
 }
 
@@ -861,6 +902,7 @@ void TimingInset::mouseUp (const juce::MouseEvent&)
         return;
     parameterOf (*dragging).endChangeGesture();
     dragging.reset();
+    tick (0.0);
     repaint();
 }
 
@@ -903,7 +945,8 @@ Body::Body (PluginProcessor& p)
       depthHero ("Depth", "How quiet the gaps get", staple::tokens::knob::gain),
       characterHero ("Character", "How fast it opens and closes", staple::tokens::knob::gain),
       thresholdAttachment (parameter (ids::thresholdId), thresholdHero.knob()),
-      depthAttachment (parameter (ids::rangeId), depthHero.knob())
+      depthAttachment (parameter (ids::rangeId), depthHero.knob()),
+      characterAttachment (parameter (ids::characterId), characterHero.knob())
 {
     setName ("Body");
     // The graph first, then what is drawn over it: the Depth drop under the Gate Threshold line, and the Timing inset.
@@ -929,24 +972,24 @@ Body::Body (PluginProcessor& p)
     auto& character = characterHero.knob();
     character.setName ("Gate Character");
     character.setTitle ("Gate Character");
-    character.setTooltip ("Tight to Natural: Gate Attack, Gate Hold and Gate Release together, for the Gate Source");
-    character.setRange (0.0, 1.0, 0.0);
+    character.setTooltip ("Tight to Natural: how fast the Gate opens and closes, for the Gate Source. Each preset is a point on it");
     character.setDoubleClickReturnValue (true, defaultCharacter);
     character.textFromValueFunction = [] (double v) { return characterText (v); };
     characterHero.setEnds ("Tight", "Natural");
-    character.onDragStart = [this] {
-        characterEditing = true;
-        processor.beginCharacterEdit();
-    };
-    character.onValueChange = [this] { characterMoved(); };
-    character.onDragEnd = [this] {
-        processor.endCharacterEdit();
-        characterEditing = false;
-    };
 
-    attackKnob = &addKnob (ids::attackId, "Attack");
-    holdKnob = &addKnob (ids::holdId, "Hold");
-    releaseKnob = &addKnob (ids::releaseId, "Release");
+    // The Timing trims: each knob sits in the middle with no trim and reads the time the Gate uses.
+    attackKnob = &addKnob (ids::attackTrimId, "Attack");
+    holdKnob = &addKnob (ids::holdTrimId, "Hold");
+    releaseKnob = &addKnob (ids::releaseTrimId, "Release");
+    attackKnob->text = [this] { return timeText (processor.heldSettings().attackMs); };
+    holdKnob->text = [this] { return timeText (processor.heldSettings().holdMs); };
+    releaseKnob->text = [this] { return timeText (processor.heldSettings().releaseMs); };
+    for (auto [k, what] : { std::pair { attackKnob, "attack" }, std::pair { holdKnob, "hold" }, std::pair { releaseKnob, "release" } })
+    {
+        k->knob().setBipolar (true);
+        k->knob().setDoubleClickReturnValue (true, 0.0);
+        k->knob().setTooltip (juce::String ("Nudges the ") + what + " faster or slower from where Character sets it");
+    }
     highPassKnob = &addKnob (ids::keyHighPassId, "Low cut");
     lowPassKnob = &addKnob (ids::keyLowPassId, "High cut");
     ratioKnob = &addKnob (ids::ratioId, "Ratio");
@@ -1027,21 +1070,9 @@ staple::Knob& Body::knob (const juce::String& parameterId)
         return thresholdHero.knob();
     if (parameterId == ids::rangeId)
         return depthHero.knob();
+    if (parameterId == ids::characterId)
+        return characterHero.knob();
     return advancedKnob (parameterId).knob();
-}
-
-void Body::characterMoved()
-{
-    const double value = characterHero.knob().getValue();
-    if (characterEditing)
-    {
-        processor.setCharacter (value);
-        return;
-    }
-    // A change outside a drag (keys, the wheel, a double-click): one edit of its own.
-    processor.beginCharacterEdit();
-    processor.setCharacter (value);
-    processor.endCharacterEdit();
 }
 
 bool Body::isExpanded() const { return processor.expandedView(); }
@@ -1070,11 +1101,7 @@ void Body::tick (double)
     // The main row's readings.
     thresholdHero.setValueText (readoutText (ids::thresholdId, settings.thresholdDb));
     depthHero.setValueText (readoutText (ids::rangeId, settings.rangeDb));
-    const auto character = processor.heldCharacter();
-    characterHero.setValueText (characterText (character));
-    characterHero.setHint (character ? "How fast it opens and closes" : "Advanced timing in use");
-    if (character && ! characterEditing && ! juce::approximatelyEqual (characterHero.knob().getValue(), *character))
-        characterHero.knob().setValue (*character, juce::dontSendNotification);
+    characterHero.setValueText (characterText (processor.heldCharacter()));
 
     // Dim what does nothing now: Gate Ratio and Gate Knee in Duck, a filter or Lookahead switched off.
     const auto dim = [] (LabelledKnob* k, bool live) {
@@ -1177,6 +1204,7 @@ void Body::resized()
     // inset under it.
     gateMode.setBounds (top.getX() + 14, top.getY() + 10, gateMode.idealWidth(), SegmentedSwitch::height);
     timing.setBounds (top.getX() + 14, gateMode.getBottom() + 10, TimingInset::width, TimingInset::height);
+    threshold.keepPillClearOf (threshold.getLocalArea (this, timing.getBounds()).toFloat());
 
     auto content = slabBounds.withTrimmedTop (ControlSlab::bell + ControlSlab::paddingTop)
                        .withTrimmedBottom (ControlSlab::paddingBottom)
