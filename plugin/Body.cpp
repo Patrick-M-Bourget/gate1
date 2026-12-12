@@ -282,7 +282,7 @@ void SegmentedSwitch::paint (juce::Graphics& g)
 {
     const auto track = getLocalBounds().toFloat();
     const float radius = track.getHeight() / 2.0f;
-    g.setColour (juce::Colours::black.withAlpha (0.28f));
+    g.setColour (colour::faderTrack);
     g.fillRoundedRectangle (track, radius);
     g.setColour (colour::line2);
     g.drawRoundedRectangle (track.reduced (0.5f), radius, 1.0f);
@@ -290,7 +290,7 @@ void SegmentedSwitch::paint (juce::Graphics& g)
         return;
     // The chosen segment raised: a lighter face, an amber hairline under its top.
     const auto thumb = segments[static_cast<size_t> (choice)]->getBounds().toFloat();
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xFF34363C), thumb.getX(), thumb.getY(), juce::Colour (0xFF25272C), thumb.getX(),
+    g.setGradientFill (juce::ColourGradient (colour::knobFaceTop, thumb.getX(), thumb.getY(), colour::knobFaceMid, thumb.getX(),
                                              thumb.getBottom(), false));
     g.fillRoundedRectangle (thumb, thumb.getHeight() / 2.0f);
     g.setColour (colour::curveMain.withAlpha (0.55f));
@@ -339,7 +339,7 @@ void ControlSlab::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
     const auto amber = colour::curveMain;
-    g.setColour (juce::Colour (0xF0141619));
+    g.setColour (colour::dialog);
     g.fillPath (slab);
     {
         const juce::Graphics::ScopedSaveState saved (g);
