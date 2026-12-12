@@ -34,7 +34,6 @@ juce::String signedDb (double db)
     return (db < -0.05 ? minus : juce::String()) + number (std::abs (db)) + " dB";
 }
 
-juce::Font capsFont() { return staple::labelFont().withExtraKerningFactor (size::capsTracking); }
 } // namespace
 
 juce::String readoutText (const juce::String& id, double plain)
@@ -57,320 +56,6 @@ juce::String characterText (double c)
     return c < 0.2 ? "Tight" : c < 0.4 ? "Fairly tight" : c < 0.6 ? "Balanced" : c < 0.8 ? "Fairly natural" : "Natural";
 }
 
-// ---- LabelledKnob ----------------------------------------------------------------------------------------------
-
-LabelledKnob::LabelledKnob (juce::RangedAudioParameter& p, const juce::String& labelText, float diameter)
-    : parameter (p), dial (diameter, p.getName (64)), attachment (p, dial), label (labelText)
-{
-    setName (p.getName (64));
-    dial.setTitle (p.getName (64));
-    dial.setTooltip (p.getName (64));
-    dial.setArcColour (colour::curveMain);
-    dial.onValueChange = [this] { repaint(); };
-    addAndMakeVisible (dial);
-}
-
-juce::String LabelledKnob::valueText() const
-{
-    if (off != nullptr && off())
-        return "Off";
-    if (text != nullptr)
-        return text();
-    return readoutText (parameter.getParameterID(), parameter.convertFrom0to1 (parameter.getValue()));
-}
-
-void LabelledKnob::resized()
-{
-    auto area = getLocalBounds();
-    area.removeFromTop (labelHeight + gap);
-    const int side = dial.getIdealSize();
-    dial.setBounds (area.removeFromTop (side).withSizeKeepingCentre (side, side));
-}
-
-void LabelledKnob::paint (juce::Graphics& g)
-{
-    const bool live = isEnabled() && dial.isEnabled();
-    g.setFont (capsFont());
-    g.setColour (live ? colour::text2 : colour::text3.withMultipliedAlpha (0.6f));
-    g.drawText (label.toUpperCase(), getLocalBounds().removeFromTop (labelHeight), juce::Justification::centred, false);
-    g.setFont (staple::font (size::fs3, staple::Weight::semiBold));
-    g.setColour (live ? colour::curveMain : colour::text3.withMultipliedAlpha (0.6f));
-    g.drawText (valueText(), getLocalBounds().removeFromBottom (valueHeight), juce::Justification::centred, false);
-}
-
-// ---- HeroControl -----------------------------------------------------------------------------------------------
-
-HeroControl::HeroControl (const juce::String& t, const juce::String& h, float knobDiameter)
-    : dial (knobDiameter, t), title (t), hint (h), diameter (knobDiameter)
-{
-    setName (t);
-    dial.setTitle (t);
-    dial.setArcColour (colour::curveMain);
-    addAndMakeVisible (dial);
-}
-
-void HeroControl::setValueText (const juce::String& text)
-{
-    if (text != value)
-    {
-        value = text;
-        repaint();
-    }
-}
-
-void HeroControl::setHint (const juce::String& text)
-{
-    if (text != hint)
-    {
-        hint = text;
-        repaint();
-    }
-}
-
-void HeroControl::setEnds (const juce::String& low, const juce::String& high)
-{
-    lowEnd = low;
-    highEnd = high;
-    repaint();
-}
-
-void HeroControl::resized()
-{
-    auto area = getLocalBounds();
-    area.removeFromTop (titleHeight + gap);
-    const int side = dial.getIdealSize();
-    dial.setBounds (area.removeFromTop (side).withSizeKeepingCentre (side, side));
-}
-
-void HeroControl::paint (juce::Graphics& g)
-{
-    auto area = getLocalBounds();
-    g.setFont (staple::sectionTitleFont());
-    g.setColour (colour::text1);
-    g.drawText (title.toUpperCase(), area.removeFromTop (titleHeight), juce::Justification::centred, false);
-    area.removeFromTop (gap + dial.getIdealSize() + gap);
-    g.setFont (staple::font (size::fs5, staple::Weight::semiBold));
-    g.setColour (colour::curveMain);
-    g.drawText (value, area.removeFromTop (valueHeight), juce::Justification::centred, false);
-    g.setFont (staple::font (size::fs2));
-    g.setColour (colour::text3);
-    g.drawText (hint, area.removeFromTop (hintHeight), juce::Justification::centred, true);
-    if (lowEnd.isNotEmpty())
-    {
-        // The ends' words under the knob's two ends, where its arc starts and stops.
-        const auto face = dial.getBounds().toFloat();
-        const float cx = face.getCentreX();
-        const float y = face.getY() + (face.getHeight() + diameter) / 2.0f - 6.0f;
-        g.setFont (staple::font (size::fs1, staple::Weight::medium));
-        g.setColour (colour::text3);
-        g.drawText (lowEnd, juce::Rectangle<float> (0.0f, y, cx - 12.0f, 14.0f), juce::Justification::centredRight, false);
-        g.drawText (highEnd, juce::Rectangle<float> (cx + 12.0f, y, static_cast<float> (getWidth()) - cx - 12.0f, 14.0f),
-                    juce::Justification::centredLeft, false);
-    }
-}
-
-// ---- PillButton ------------------------------------------------------------------------------------------------
-
-namespace
-{
-juce::Font pillButtonFont() { return staple::font (size::fs3, staple::Weight::medium); }
-} // namespace
-
-PillButton::PillButton (const juce::String& name) : juce::Button (name)
-{
-    setTitle (name);
-    setWantsKeyboardFocus (true);
-}
-
-int PillButton::idealWidth() const { return staple::textWidth (pillButtonFont(), getButtonText()) + 40; }
-
-void PillButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
-{
-    const auto r = getLocalBounds().toFloat().reduced (0.5f);
-    const bool on = getToggleState();
-    g.setColour (on ? colour::curveMain.withAlpha (0.16f) : (highlighted || down ? colour::fill2 : colour::fill1));
-    g.fillRoundedRectangle (r, r.getHeight() / 2.0f);
-    g.setColour (on ? colour::curveMain.withAlpha (0.65f) : (hasKeyboardFocus (false) ? colour::focus : colour::line3));
-    g.drawRoundedRectangle (r, r.getHeight() / 2.0f, 1.0f);
-    g.setFont (pillButtonFont());
-    g.setColour (on ? colour::curveMain : colour::text1);
-    g.drawText (getButtonText(), getLocalBounds(), juce::Justification::centred, false);
-}
-
-// ---- SegmentedSwitch ------------------------------------------------------------------------------------------
-
-namespace
-{
-juce::Font segmentFont() { return staple::font (size::fs3, staple::Weight::semiBold); }
-constexpr int segmentPadding = 14;
-} // namespace
-
-class SegmentedSwitch::Segment final : public juce::Button
-{
-public:
-    explicit Segment (const juce::String& choiceText) : juce::Button (choiceText)
-    {
-        setTitle (choiceText);
-        setToggleable (true);
-        setWantsKeyboardFocus (true);
-    }
-
-    void paintButton (juce::Graphics& g, bool highlighted, bool) override
-    {
-        const bool on = getToggleState();
-        g.setColour (on ? colour::text1 : (highlighted ? colour::text2 : colour::text3));
-        g.setFont (segmentFont());
-        g.drawText (getName(), getLocalBounds(), juce::Justification::centred, false);
-        if (hasKeyboardFocus (false))
-        {
-            g.setColour (colour::curveMain.withAlpha (0.6f));
-            g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 5.0f, 1.0f);
-        }
-    }
-};
-
-SegmentedSwitch::SegmentedSwitch (juce::RangedAudioParameter& parameter)
-    : attachment (parameter, [this] (float value) { show (value); })
-{
-    setName (parameter.getName (64));
-    setTitle (parameter.getName (64));
-    setFocusContainerType (FocusContainerType::focusContainer);
-    const auto choices = parameter.getAllValueStrings();
-    for (int i = 0; i < choices.size(); ++i)
-    {
-        segments.push_back (std::make_unique<Segment> (choices[i]));
-        auto& s = *segments.back();
-        s.setTooltip (parameter.getName (64) + ": " + choices[i]);
-        s.onClick = [this, i] {
-            attachment.setValueAsCompleteGesture (static_cast<float> (i));
-            show (static_cast<float> (i));
-        };
-        addAndMakeVisible (s);
-    }
-    attachment.sendInitialUpdate();
-}
-
-SegmentedSwitch::~SegmentedSwitch() = default;
-
-juce::Button& SegmentedSwitch::segment (int index) { return *segments[static_cast<size_t> (index)]; }
-
-int SegmentedSwitch::idealWidth() const
-{
-    int widest = 0;
-    for (const auto& s : segments)
-        widest = std::max (widest, staple::textWidth (segmentFont(), s->getName()));
-    return static_cast<int> (segments.size()) * (widest + 2 * segmentPadding) + 4;
-}
-
-void SegmentedSwitch::show (float value)
-{
-    choice = juce::jlimit (0, static_cast<int> (segments.size()) - 1, juce::roundToInt (value));
-    for (size_t i = 0; i < segments.size(); ++i)
-        segments[i]->setToggleState (static_cast<int> (i) == choice, juce::dontSendNotification);
-    repaint();
-}
-
-void SegmentedSwitch::resized()
-{
-    auto area = getLocalBounds().reduced (2);
-    const int each = area.getWidth() / std::max (1, static_cast<int> (segments.size()));
-    for (auto& s : segments)
-        s->setBounds (area.removeFromLeft (each));
-}
-
-void SegmentedSwitch::paint (juce::Graphics& g)
-{
-    const auto track = getLocalBounds().toFloat();
-    const float radius = track.getHeight() / 2.0f;
-    g.setColour (colour::faderTrack);
-    g.fillRoundedRectangle (track, radius);
-    g.setColour (colour::line2);
-    g.drawRoundedRectangle (track.reduced (0.5f), radius, 1.0f);
-    if (segments.empty())
-        return;
-    // The chosen segment raised: a lighter face, an amber hairline under its top.
-    const auto thumb = segments[static_cast<size_t> (choice)]->getBounds().toFloat();
-    g.setGradientFill (juce::ColourGradient (colour::knobFaceTop, thumb.getX(), thumb.getY(), colour::knobFaceMid, thumb.getX(),
-                                             thumb.getBottom(), false));
-    g.fillRoundedRectangle (thumb, thumb.getHeight() / 2.0f);
-    g.setColour (colour::curveMain.withAlpha (0.55f));
-    g.drawRoundedRectangle (thumb.reduced (0.5f), thumb.getHeight() / 2.0f, 1.0f);
-}
-// ---- ControlSlab ----------------------------------------------------------------------------------------------
-
-namespace
-{
-// The bell's spread, as a share of the width, and the wash's and the top hairline's strength (eq1's Band panel).
-constexpr float bellSigma = 0.14f, washTop = 0.09f, washMid = 0.025f, hairlineAlpha = 0.45f;
-} // namespace
-
-ControlSlab::ControlSlab()
-{
-    setName ("Controls");
-    setInterceptsMouseClicks (false, false);
-}
-
-void ControlSlab::setDividers (std::vector<juce::Rectangle<int>> lines)
-{
-    dividers = std::move (lines);
-    repaint();
-}
-
-void ControlSlab::resized()
-{
-    const float w = static_cast<float> (getWidth()), h = static_cast<float> (getHeight());
-    const float top = bell, r = size::r3, sigma = bellSigma * w;
-    const auto bellAt = [&] (float x) { return top - static_cast<float> (bell) * std::exp (-(x - w / 2.0f) * (x - w / 2.0f) / (2.0f * sigma * sigma)); };
-    slab.clear();
-    slab.startNewSubPath (0.0f, top + r);
-    slab.quadraticTo (0.0f, top, r, top);
-    for (float x = r; x <= w - r; x += 2.0f)
-        slab.lineTo (x, bellAt (x));
-    slab.lineTo (w - r, top);
-    slab.quadraticTo (w, top, w, top + r);
-    slab.lineTo (w, h - r);
-    slab.quadraticTo (w, h, w - r, h);
-    slab.lineTo (r, h);
-    slab.quadraticTo (0.0f, h, 0.0f, h - r);
-    slab.closeSubPath();
-}
-
-void ControlSlab::paint (juce::Graphics& g)
-{
-    const auto bounds = getLocalBounds().toFloat();
-    const auto amber = colour::curveMain;
-    g.setColour (colour::dialog);
-    g.fillPath (slab);
-    {
-        const juce::Graphics::ScopedSaveState saved (g);
-        g.reduceClipRegion (slab);
-        const juce::Point<float> top { bounds.getCentreX(), 0.0f };
-        const float rx = 0.55f * bounds.getWidth(), ry = 1.2f * bounds.getHeight();
-        staple::fillSquashedRadial (g, { top.x - rx, 0.0f, 2.0f * rx, ry }, top, rx, ry / rx, amber.withAlpha (washTop),
-                                    std::pair { 0.55, amber.withAlpha (washMid) });
-    }
-    // The hairline along the top edge and its bell, 0 at both ends and brightest at the centre.
-    {
-        juce::Path edge;
-        const float w = bounds.getWidth(), sigma = bellSigma * w;
-        for (int i = 0; i <= static_cast<int> (w / 2.0f); ++i)
-        {
-            const float x = 2.0f * static_cast<float> (i);
-            const float y = static_cast<float> (bell) - static_cast<float> (bell) * std::exp (-(x - w / 2.0f) * (x - w / 2.0f) / (2.0f * sigma * sigma)) + 0.5f;
-            if (i == 0)
-                edge.startNewSubPath (x, y);
-            else
-                edge.lineTo (x, y);
-        }
-        juce::ColourGradient line (amber.withAlpha (0.0f), 0.0f, 0.0f, amber.withAlpha (0.0f), w, 0.0f, false);
-        line.addColour (0.5, amber.withAlpha (hairlineAlpha));
-        g.setGradientFill (line);
-        g.strokePath (edge, juce::PathStrokeType (1.0f));
-    }
-    g.setColour (colour::fill2);
-    for (const auto& d : dividers)
-        g.fillRect (d);
-}
 // ---- TimingInset ----------------------------------------------------------------------------------------------
 
 namespace
@@ -472,9 +157,9 @@ void TimingInset::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
     g.setColour (colour::raised.withAlpha (0.9f));
-    g.fillRoundedRectangle (bounds, 10.0f);
+    g.fillRoundedRectangle (bounds, size::r3);
     g.setColour (colour::line2);
-    g.drawRoundedRectangle (bounds, 10.0f, 1.0f);
+    g.drawRoundedRectangle (bounds, size::r3, 1.0f);
 
     const auto plot = plotArea();
     const float third = plot.getWidth() / 3.0f;
@@ -520,11 +205,11 @@ void TimingInset::paint (juce::Graphics& g)
         const auto which = static_cast<Handle> (i);
         const juce::Rectangle<float> caption { plot.getX() + static_cast<float> (i) * third, plot.getBottom() + 6.0f, third, 13.0f };
         const bool lit = hovered == which || dragging == which;
-        g.setFont (staple::labelFont().withExtraKerningFactor (size::capsTracking));
-        g.setColour (lit ? colour::text1 : colour::text3);
-        g.drawText (juce::String (timingNames[i]).toUpperCase(), caption, juce::Justification::centred, false);
-        g.setFont (staple::font (size::fs2, staple::Weight::semiBold));
-        g.setColour (colour::curveMain);
+        g.setFont (staple::readoutLabelFont());
+        g.setColour (lit ? colour::text1 : staple::tokens::readout::label);
+        g.drawText (timingNames[i], caption, juce::Justification::centred, false);
+        g.setFont (staple::readoutValueFont());
+        g.setColour (staple::tokens::readout::value);
         g.drawText (timeText (shownMs[i]), caption.translated (0.0f, 13.0f), juce::Justification::centred,
                     false);
     }
@@ -766,7 +451,8 @@ juce::RangedAudioParameter& Body::parameter (const juce::String& id)
 
 LabelledKnob& Body::addKnob (const juce::String& parameterId, const juce::String& label)
 {
-    knobs.push_back (std::make_unique<LabelledKnob> (parameter (parameterId), label, smallKnob));
+    knobs.push_back (std::make_unique<LabelledKnob> (parameter (parameterId), label, smallKnob,
+                                                     [parameterId] (double plain) { return readoutText (parameterId, plain); }));
     addAndMakeVisible (*knobs.back());
     return *knobs.back();
 }
@@ -867,7 +553,7 @@ void Body::paintOverChildren (juce::Graphics& g)
     g.setColour (state == "Bypassed" ? colour::text3.withMultipliedAlpha (0.5f) : passing ? colour::curveMain : colour::text3);
     g.fillEllipse (dot);
     g.setColour (passing ? colour::text2 : colour::text3);
-    g.setFont (capsFont());
+    g.setFont (staple::capsLabelFont());
     g.drawText (state.toUpperCase(), area.withTrimmedLeft (15.0f), juce::Justification::centredLeft, false);
 
     if (! isExpanded())
@@ -877,13 +563,13 @@ void Body::paintOverChildren (juce::Graphics& g)
     g.setColour (colour::curveMain.withAlpha (0.8f));
     for (const auto& [name, r] : groups)
         g.drawText (name.toUpperCase(), r.withHeight (captionHeight), juce::Justification::centredLeft, false);
-    // Detection Source's label, just over its switch.
-    g.setFont (capsFont());
-    g.setColour (colour::text2);
-    g.drawText ("KEY", juce::Rectangle<int> (detectionSource.getX(), detectionSource.getY() - keyLabelHeight - 2, detectionSource.getWidth(), keyLabelHeight),
+    // Detection Source's label, just over its switch, in the readouts' look.
+    g.setFont (staple::readoutLabelFont());
+    g.setColour (staple::tokens::readout::label);
+    g.drawText ("Key", juce::Rectangle<int> (detectionSource.getX(), detectionSource.getY() - keyLabelHeight - 2, detectionSource.getWidth(), keyLabelHeight),
                 juce::Justification::centred, false);
     // Key Filter Slope's label, just over its switch.
-    g.drawText ("SLOPE", juce::Rectangle<int> (keyFilterSlope.getX(), keyFilterSlope.getY() - keyLabelHeight - 2, keyFilterSlope.getWidth(), keyLabelHeight),
+    g.drawText ("Slope", juce::Rectangle<int> (keyFilterSlope.getX(), keyFilterSlope.getY() - keyLabelHeight - 2, keyFilterSlope.getWidth(), keyLabelHeight),
                 juce::Justification::centred, false);
 }
 
@@ -895,7 +581,7 @@ void Body::resized()
     const int smallRow = attackKnob->idealHeight();
 
     // The main row: Threshold, Depth and Character, and Show advanced beside them.
-    const int mainWidth = 3 * HeroControl::width + 2 * groupGap + sideColumn;
+    const int mainWidth = 3 * heroWidth + 2 * groupGap + sideColumn;
     // The advanced row: Timing; Key filter (Low cut, High cut, Listen, Key source, Slope); Detection.
     const int timingWidth = 3 * column;
     const int keyWidth = 2 * (buttonSize + column) + buttonSize + gap + detectionSource.idealWidth() + gap + std::max (detectionSource.idealWidth(), keyFilterSlope.idealWidth()) - detectionSource.idealWidth();
@@ -995,11 +681,11 @@ void Body::resized()
     }
 
     auto row = content.withSizeKeepingCentre (mainWidth, content.getHeight());
-    thresholdHero.setBounds (row.removeFromLeft (HeroControl::width).withHeight (heroRow));
+    thresholdHero.setBounds (row.removeFromLeft (heroWidth).withHeight (heroRow));
     row.removeFromLeft (groupGap);
-    depthHero.setBounds (row.removeFromLeft (HeroControl::width).withHeight (heroRow));
+    depthHero.setBounds (row.removeFromLeft (heroWidth).withHeight (heroRow));
     row.removeFromLeft (groupGap);
-    characterHero.setBounds (row.removeFromLeft (HeroControl::width).withHeight (heroRow));
+    characterHero.setBounds (row.removeFromLeft (heroWidth).withHeight (heroRow));
     const int faceCentre = row.getY() + HeroControl::titleHeight + HeroControl::gap + thresholdHero.knob().getIdealSize() / 2;
     dividers.push_back (toSlab ({ row.getX() + groupGap / 2, row.getY() + 8, 1, heroRow - 16 }));
     row.removeFromLeft (groupGap);
