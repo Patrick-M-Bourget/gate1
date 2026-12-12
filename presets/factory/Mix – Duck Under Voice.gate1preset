@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
 <gate1 version="2">
+  <PARAM id="gate_source" value="1.0"/>
   <PARAM id="gate_mode" value="1.0"/>
   <PARAM id="detection_source" value="1.0"/>
   <PARAM id="gate_threshold" value="-35.0"/>

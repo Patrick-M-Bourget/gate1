@@ -1,8 +1,11 @@
 // The Factory Presets (presets/factory, the spec's Factory presets, with Guitar – High Gain and Bass – Noise added for
 // guitar and bass noise gating): each loads and sets every host parameter it
 // names to the value it holds, and every other one to its default, so loading one never leaves a setting behind.
+// Each sets the Gate Source its category names (Mix – Duck Under Voice: Vocals, the voice it ducks under), so the
+// footer's Source chip reads it.
 
 #include "Parameters.h"
+#include "Sources.h"
 #include "TemporaryProcessor.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -163,5 +166,24 @@ TEST_CASE ("The guitar and bass noise gates close fully and fast on the noise be
         CHECK (plainValue (*parameter (processor, ids::rangeId)) >= 60.0f);
         CHECK (plainValue (*parameter (processor, ids::hysteresisId)) > 6.0f);
         CHECK (plainValue (*parameter (processor, ids::lookaheadOnId)) < 0.5f); // no latency on a live instrument
+    }
+}
+
+TEST_CASE ("Each Factory Preset sets the Gate Source its category names")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    host::TemporaryProcessor processor;
+    auto& session = processor.session();
+    const auto dash = juce::String::fromUTF8 (" \xe2\x80\x93 ");
+    for (const auto& preset : session.presetLibrary().factoryPresets())
+    {
+        CAPTURE (preset.name);
+        REQUIRE (session.loadPreset (preset.preset, preset.name));
+        const auto category = preset.name.upToFirstOccurrenceOf (dash, false, false);
+        const auto expected = category == "Mix" ? gate1::Source::vocals
+                              : category == "Default" ? gate1::Source::drums
+                                                      : static_cast<gate1::Source> (gate1::sourceNames().indexOf (category));
+        REQUIRE ((gate1::sourceNames().contains (category) || category == "Mix" || category == "Default"));
+        CHECK (processor.heldSource() == expected);
     }
 }
