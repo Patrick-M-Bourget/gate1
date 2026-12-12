@@ -33,6 +33,11 @@ void Engine::prepare (double sampleRate, int, int numChannels)
     listenShare.configure (plugkit::glideTimeConstantSeconds * sampleRate, 1.0e-6);
     gain.configure (plugkit::glideTimeConstantSeconds * sampleRate, 1.0e-6);
     runPosition = 0;
+    inputPeak = outputPeak = 0.0f;
+    smallestGain = 1.0;
+    levels.prepare (sampleRate);
+    for (auto& tap : outputLevels)
+        tap.prepare (sampleRate);
     apply (true);
 }
 
@@ -80,6 +85,26 @@ void Engine::apply (bool snap)
     plugkit::dynamics::glideTo (gain, targetGain(), snap);
 }
 
+plugkit::OutputLevel Engine::readOutputLevel (int channel)
+{
+    return channel >= 0 && channel < static_cast<int> (outputLevels.size()) ? outputLevels[static_cast<std::size_t> (channel)].read()
+                                                                             : plugkit::OutputLevel {};
+}
+
+namespace
+{
+float peakOf (const float* samples, int count)
+{
+    float peak = 0.0f;
+    for (int i = 0; i < count; ++i)
+        if (std::isfinite (samples[i]))
+            peak = std::max (peak, std::abs (samples[i]));
+    return peak;
+}
+
+double levelDb (float peak) { return std::max (plugkit::gainToDecibels (static_cast<double> (peak)), plugkit::levelFloorDb); }
+} // namespace
+
 double Engine::targetGain() const { return current.globalBypass ? 1.0 : plugkit::decibelsToGain (current.outputGainDb); }
 
 void Engine::process (AudioBlock main, const ConstAudioBlock* sidechain)
@@ -110,6 +135,8 @@ void Engine::processPiece (AudioBlock main, const ConstAudioBlock* sidechain)
 {
     if (runPosition == 0)
         gate.startRun();
+    for (int ch = 0; ch < main.numChannels; ++ch)
+        inputPeak = std::max (inputPeak, peakOf (main.channels[ch], main.numSamples));
 
     // The key, as the Gate hears it, from the input before the Gate changes it: each main channel plays the detection
     // channel it follows, a mono key on both, and a stereo key on a mono track as the average of its two.
@@ -123,7 +150,7 @@ void Engine::processPiece (AudioBlock main, const ConstAudioBlock* sidechain)
     const AudioBlock heardPiece { heardPointers.data(), main.numChannels, main.numSamples };
     keyDelay.process ({ heardPiece.channels, heardPiece.numChannels, heardPiece.numSamples }, heardPiece, gate.latencySamples());
 
-    gate.process (main, sidechain);
+    gate.process (main, sidechain, [this] (double g) { smallestGain = std::min (smallestGain, g); });
 
     // Key Listen fades the output to the key and back; let go and settled, the audio plays bit for bit.
     plugkit::crossfade (listenShare, main, { heardPiece.channels, heardPiece.numChannels, heardPiece.numSamples });
@@ -133,6 +160,20 @@ void Engine::processPiece (AudioBlock main, const ConstAudioBlock* sidechain)
         const auto g = static_cast<float> (gain.next());
         for (int ch = 0; ch < main.numChannels; ++ch)
             main.channels[ch][i] *= g;
+    }
+
+    for (int ch = 0; ch < main.numChannels; ++ch)
+    {
+        outputPeak = std::max (outputPeak, peakOf (main.channels[ch], main.numSamples));
+        outputLevels[static_cast<std::size_t> (ch)].process (main.channels[ch], main.numSamples);
+    }
+    if (runPosition + main.numSamples == plugkit::runSamples)
+    {
+        levels.push ({ .inputDb = levelDb (inputPeak),
+                       .outputDb = levelDb (outputPeak),
+                       .gainReductionDb = smallestGain < 1.0 ? -plugkit::gainToDecibels (smallestGain) : 0.0 });
+        inputPeak = outputPeak = 0.0f;
+        smallestGain = 1.0;
     }
 }
 

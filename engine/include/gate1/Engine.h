@@ -8,6 +8,9 @@
 // The Gate keeps its own detection stage, which it doesn't share, so Key Listen hears the key through a second
 // detection stage of plugkit's, given the same Detection Source and key filters: the Gate's detection signal, sample
 // for sample. With Gate Lookahead on, what Key Listen plays is delayed as the audio is, so it stays in time.
+//
+// The level taps: the Output Level is read with readOutputLevel(), and the level history, a LevelRecord for each
+// 16-sample run of plugkit's run grid, with readLevels() and skipLevels(), each from one reader thread (the editor's).
 
 #include "gate1/Settings.h"
 
@@ -15,8 +18,13 @@
 #include "plugkit/DelayLine.h"
 #include "plugkit/Detection.h"
 #include "plugkit/Gate.h"
+#include "plugkit/OutputLevel.h"
+#include "plugkit/OutputLevelTap.h"
+#include "plugkit/RunGrid.h"
+#include "plugkit/TapRing.h"
 #include "plugkit/Smoother.h"
 
+#include <array>
 #include <cstddef>
 #include <vector>
 
@@ -25,6 +33,14 @@ namespace gate1
 
 using plugkit::AudioBlock;
 using plugkit::ConstAudioBlock;
+
+// One 16-sample run's levels, as the Level and Gain Reduction Graph and the Gain Reduction meter show them: the peak
+// Input Level (before the Gate) and Output Level (after Output Gain) over every channel, in dBFS down to
+// plugkit::levelFloorDb, and the most Gain Reduction the Gate applied, in dB, 0 for none.
+struct LevelRecord
+{
+    double inputDb = plugkit::levelFloorDb, outputDb = plugkit::levelFloorDb, gainReductionDb = 0.0;
+};
 
 class Engine
 {
@@ -44,6 +60,18 @@ public:
     // The delay on the audio, in samples: the Lookahead budget while Gate Lookahead is on, else 0. It follows the
     // settings handed over and is the same as latencySamples() in Settings.h at the prepared sample rate.
     int latencySamples() const { return gate.latencySamples(); }
+
+    // The Output Level of main channel (0 or 1) since the last read: its peak, which this read resets, and its RMS
+    // over the last 300 ms. One reader thread.
+    plugkit::OutputLevel readOutputLevel (int channel);
+
+    // Copies up to maxRecords runs played since the last read, oldest first, and returns how many. One reader thread;
+    // when it falls behind, the history holds levelHistoryCapacity() records and drops new ones.
+    int readLevels (LevelRecord* destination, int maxRecords) { return levels.pop (destination, maxRecords); }
+    // Drops what the level history holds, so the next readLevels() copies only runs completed after this.
+    void skipLevels() { levels.skip(); }
+    // The most one readLevels() can return, at the sample rate last prepared.
+    int levelHistoryCapacity() const { return levels.capacity(); }
 
 private:
     // The Gate's settings and its Detection EQ, from the current settings.
@@ -65,6 +93,12 @@ private:
     std::vector<std::vector<float>> heard; // per main channel, a run of the key as Key Listen plays it
     std::vector<float*> heardPointers;
     int runPosition = 0;
+
+    // The run in progress's levels, as linear peaks and the Gate's smallest gain, and where they go at its end.
+    float inputPeak = 0.0f, outputPeak = 0.0f;
+    double smallestGain = 1.0;
+    plugkit::TapRing<LevelRecord, plugkit::runSamples> levels;
+    std::array<plugkit::OutputLevelTap, 2> outputLevels;
 };
 
 } // namespace gate1

@@ -2,10 +2,14 @@
 
 #include "Parameters.h"
 #include "gate1/Engine.h"
+#include "plugkit/ui/ClipLights.h"
+#include "plugkit/ui/LevelHistory.h"
+#include "plugkit/ui/OutputLevelSource.h"
 #include "plugkit/ui/Session.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <algorithm>
 #include <atomic>
 
 namespace gate1
@@ -13,8 +17,12 @@ namespace gate1
 
 // The Plugin Shell: the JUCE processor around the Engine. It turns the host parameters into Settings once a block, and
 // saves, restores and edits them through its Session: Presets, A/B Compare and undo and redo. Not final: a test's
-// processor derives from it only to keep its per-user settings and User Presets in a folder of its own.
-class PluginProcessor : public juce::AudioProcessor
+// processor derives from it only to keep its per-user settings and User Presets in a folder of its own. The editor's
+// meters read the Engine's level taps through it: the Output Meter its Output Level and Clip Lights, and the Level and
+// Gain Reduction Graph and the Gain Reduction meter its level history.
+class PluginProcessor : public juce::AudioProcessor,
+                        public plugkit::ui::OutputLevelSource,
+                        public plugkit::ui::LevelHistorySource<LevelRecord>
 {
 public:
     // As it ships: the per-user settings in UserSettings::defaultFile ("gate1"), and User Presets in
@@ -77,6 +85,26 @@ public:
     void setKeyListen (bool on) { heldKeyListen.store (on, std::memory_order_relaxed); }
     bool keyListen() const { return heldKeyListen.load (std::memory_order_relaxed); }
 
+    // The Output Meter's source (plugkit::ui::OutputLevelSource), on the message thread: the main bus's channels.
+    int outputLevelChannels() const override { return std::clamp (getMainBusNumOutputChannels(), 1, plugkit::ui::ClipLights::numChannels); }
+    plugkit::OutputLevel readOutputLevel (int channel) override { return clipLights.note (channel, engine.readOutputLevel (channel)); }
+    bool isClipLit (int channel) const override { return clipLights.isLit (channel); }
+    void clearClipLights() override { clipLights.clear(); }
+
+    // The level history's source (plugkit::ui::LevelHistorySource), on the message thread: a LevelRecord for each
+    // 16-sample run played since the last read.
+    int readLevels (LevelRecord* destination, int maxRecords) override { return engine.readLevels (destination, maxRecords); }
+    void skipLevels() override { engine.skipLevels(); }
+    int levelHistoryCapacity() const override { return engine.levelHistoryCapacity(); }
+
+    // Whether the editor shows its expanded view's row (Gate Knee, Hysteresis, Gate Lookahead). Held here so it stays
+    // while the editor closes and opens again; it is in no session, Preset or A/B side. Message thread.
+    bool expandedView() const { return expanded; }
+    void setExpandedView (bool on) { expanded = on; }
+
+    // Global Bypass's raw value, which the Level and Gain Reduction Graph dims its Gain Reduction by.
+    const std::atomic<float>& globalBypassValue() const { return *parameters.getRawParameterValue (parameters::globalBypassId); }
+
 private:
     void play (juce::AudioBuffer<float>& buffer, bool hostBypassed);
 
@@ -88,6 +116,8 @@ private:
     Settings publishedSettings;
     bool publishedSincePrepare = false;
     std::atomic<bool> heldKeyListen { false };
+    plugkit::ui::ClipLights clipLights;
+    bool expanded = false;
 
     // Reports to the host the latency the Gate Lookahead switch asks for (gate1/Settings.h's latencySamples()), at the
     // sample rate last prepared: at prepareToPlay(), whenever the switch moves (from the editor or the host), and after

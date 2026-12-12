@@ -154,6 +154,8 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (xml == nullptr || ! xml->hasTagName (parameters.state.getType()))
         return;
     sessionState.restore (juce::ValueTree::fromXml (*xml));
+    // The Clip Lights belong to the playing, not the session: a restored one starts with them out.
+    clearClipLights();
     // A restore that moved Gate Lookahead On has told the listener; one that didn't changes nothing.
     reportLatency();
 }

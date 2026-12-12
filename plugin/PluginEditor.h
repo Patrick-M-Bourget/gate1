@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Body.h"
 #include "PluginProcessor.h"
 #include "plugkit/ui/EditorShell.h"
 #include "plugkit/ui/EditorTick.h"
@@ -37,21 +38,21 @@ private:
 };
 
 // gate1's editor: plugkit's Editor Shell (the header, the Preset browser, A/B Compare, undo and redo, the UI Scale
-// and the editor-wide keys) with the plugin's own body, empty for now, and its footer.
+// and the editor-wide keys) with the plugin's own body (Body.h): its graph, meters and controls, and its footer.
 class PluginEditor final : public plugkit::ui::EditorShell
 {
 public:
     explicit PluginEditor (PluginProcessor& processor);
 
     // The body's area: what the plugin's own controls fill.
-    juce::Component& body() { return bodyComponent; }
+    Body& body() { return bodyComponent; }
     Footer& footer() { return footerComponent; }
 
 protected:
     void layOutBody (juce::Rectangle<int> area) override;
 
 private:
-    juce::Component bodyComponent;
+    Body bodyComponent;
     Footer footerComponent;
 };
 
