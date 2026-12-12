@@ -77,27 +77,16 @@ PluginProcessor::PluginProcessor (juce::File userSettingsFile, juce::File preset
       parameters (*this, nullptr, "gate1", parameters::createLayout()),
       sessionState (*this, parameters, sessionConfig (std::move (userSettingsFile), std::move (presetFolder)))
 {
-    parameters.addParameterListener (parameters::lookaheadOnId, &lookaheadListener);
 }
 
-PluginProcessor::~PluginProcessor()
-{
-    parameters.removeParameterListener (parameters::lookaheadOnId, &lookaheadListener);
-}
+PluginProcessor::~PluginProcessor() = default;
 
 void PluginProcessor::prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock)
 {
     engine.prepare (sampleRate, maximumExpectedSamplesPerBlock, getMainBusNumOutputChannels());
     publishedSincePrepare = false;
     preparedSampleRate = sampleRate;
-    reportLatency();
-}
-
-void PluginProcessor::reportLatency()
-{
-    // Before the first prepareToPlay() there is no sample rate to report a latency at; prepareToPlay() reports it.
-    if (const double sampleRate = preparedSampleRate; sampleRate > 0.0)
-        setLatencySamples (gate1::latencySamples (reader.read().lookaheadOn, sampleRate));
+    latency.reportNow (gate1::latencySamples (reader.read().lookaheadOn, sampleRate));
 }
 
 bool PluginProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -133,6 +122,8 @@ void PluginProcessor::play (juce::AudioBuffer<float>& buffer, bool hostBypassed)
         publishedSettings = settings;
         publishedSincePrepare = true;
         engine.setSettings (settings);
+        // A Gate Lookahead switch that moved reaches the host from the message thread, a timer tick later.
+        latency.post (engine.latencySamples());
     }
 
     auto main = getBusBuffer (buffer, false, 0);
@@ -167,8 +158,10 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
     });
     // The Clip Lights belong to the playing, not the session: a restored one starts with them out.
     clearClipLights();
-    // A restore that moved Gate Lookahead On has told the listener; one that didn't changes nothing.
-    reportLatency();
+    // The host hears a restored Gate Lookahead switch's latency at once, if a sample rate is prepared; the next block
+    // played posts the same.
+    if (const double sampleRate = preparedSampleRate; sampleRate > 0.0)
+        latency.reportNow (gate1::latencySamples (reader.read().lookaheadOn, sampleRate));
 }
 
 // ---- Gate Source and Character ----
