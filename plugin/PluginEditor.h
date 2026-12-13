@@ -7,6 +7,7 @@
 #include "plugkit/ui/FooterAdvanced.h"
 #include "plugkit/ui/FooterBypass.h"
 #include "plugkit/ui/FooterSelector.h"
+#include "plugkit/ui/OutputPopover.h"
 #include "plugkit/ui/OutputReadout.h"
 #include "plugkit/ui/UiScaleMenu.h"
 
@@ -21,7 +22,8 @@ namespace gate1
 // (plugkit-ui's FooterBypass), then the Gate Source selector, "Source" with "Drums" in its box (FooterSelector), opening
 // a menu of the Sources, a pick writing that sound's starting settings (PluginProcessor::chooseSource) as one undo
 // step; on its right Advanced (FooterAdvanced), which opens and closes the body's advanced row, then the Output
-// readout, draggable as Output Gain, and the UI Scale menu. It reads the processor on the editor's tick.
+// readout, draggable as Output Gain, which opens eq1's output popover (plugkit-ui's OutputPopover: Output Gain, Pan
+// Mode, Output Pan, Phase Invert and Auto Gain), and the UI Scale menu. It reads the processor on the editor's tick.
 class Footer final : public juce::Component, private plugkit::ui::EditorTick::Client
 {
 public:
@@ -30,6 +32,7 @@ public:
     void resized() override;
 
     plugkit::ui::OutputReadout& outputReadout() { return output; }
+    plugkit::ui::OutputPopover& outputPopover() { return popover; }
     plugkit::ui::UiScaleMenu& uiScaleMenu() { return uiScale; }
     plugkit::ui::FooterBypass& globalBypass() { return bypass; }
     plugkit::ui::FooterSelector& sourceSelector() { return source; }
@@ -44,6 +47,7 @@ private:
     plugkit::ui::FooterAdvanced advancedToggle;
     plugkit::ui::OutputReadout output;
     std::unique_ptr<juce::SliderParameterAttachment> outputGainAttachment;
+    plugkit::ui::OutputPopover popover;
     plugkit::ui::UiScaleMenu uiScale;
 };
 

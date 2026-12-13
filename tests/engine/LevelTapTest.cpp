@@ -143,7 +143,7 @@ TEST_CASE ("skipLevels drops what the history holds", "[levels]")
 
 TEST_CASE ("The Output Level reads each main channel after Output Gain", "[levels]")
 {
-    auto engineHeld = prepared ({ .outputGainDb = -6.0 });
+    auto engineHeld = prepared ({ .output = { .gainDb = -6.0 } });
     auto& engine = *engineHeld;
     auto audio = sine (2, 48000, 0.5);
     play (engine, audio, 480);

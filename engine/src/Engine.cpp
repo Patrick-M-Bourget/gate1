@@ -36,8 +36,10 @@ void Engine::prepare (double sampleRate, int, int numChannels)
         heardPointers[ch] = heard[ch].data();
     // Glides of plugkit's time constant, each settled once within a millionth.
     listenShare.configure (plugkit::glideTimeConstantSeconds * sampleRate, 1.0e-6);
-    gain.configure (plugkit::glideTimeConstantSeconds * sampleRate, 1.0e-6);
     bypassShare.configure (plugkit::glideTimeConstantSeconds * sampleRate, 1.0e-6);
+    output.prepare (sampleRate, numChannels);
+    autoGain.prepare (sampleRate, numChannels, numChannels);
+    autoGainNow.store (0.0, std::memory_order_relaxed);
     runPosition = 0;
     inputPeak = outputPeak = 0.0f;
     smallestGain = 1.0;
@@ -89,7 +91,12 @@ void Engine::apply (bool snap)
     gate.setSettings (gateSettings(), current.detectionSource, eq, snap);
     plugkit::dynamics::glideTo (listenShare, current.keyListen ? 1.0 : 0.0, snap);
     plugkit::dynamics::glideTo (bypassShare, current.globalBypass ? 1.0 : 0.0, snap);
-    plugkit::dynamics::glideTo (gain, targetGain(), snap);
+    applyOutput (snap);
+}
+
+void Engine::applyOutput (bool snap)
+{
+    output.setSettings (current.output, current.autoGain ? autoGain.correctionDb() : 0.0, snap);
 }
 
 plugkit::OutputLevel Engine::readOutputLevel (int channel)
@@ -112,8 +119,6 @@ float peakOf (const float* samples, int count)
 double levelDb (float peak) { return std::max (plugkit::gainToDecibels (static_cast<double> (peak)), plugkit::levelFloorDb); }
 } // namespace
 
-double Engine::targetGain() const { return plugkit::decibelsToGain (current.outputGainDb); }
-
 void Engine::process (AudioBlock main, const ConstAudioBlock* sidechain)
 {
     assert (main.numChannels <= static_cast<int> (heard.size()));
@@ -123,6 +128,7 @@ void Engine::process (AudioBlock main, const ConstAudioBlock* sidechain)
     // A NaN or infinite sample on the track plays as silence, before anything reads it: the Gate would pass it on, and
     // the output meter and the host after it would show it. The detection stages silence the key's themselves.
     plugkit::silenceNonFinite (main);
+    applyOutput (false);
     for (int done = 0; done < main.numSamples;)
     {
         const int piece = std::min (main.numSamples - done, plugkit::runSamples - runPosition);
@@ -139,6 +145,7 @@ void Engine::process (AudioBlock main, const ConstAudioBlock* sidechain)
         done += piece;
         runPosition = (runPosition + piece) % plugkit::runSamples;
     }
+    autoGainNow.store (autoGain.correctionDb(), std::memory_order_relaxed);
 }
 
 void Engine::processPiece (AudioBlock main, const ConstAudioBlock* sidechain)
@@ -147,6 +154,10 @@ void Engine::processPiece (AudioBlock main, const ConstAudioBlock* sidechain)
         gate.startRun();
     for (int ch = 0; ch < main.numChannels; ++ch)
         inputPeak = std::max (inputPeak, peakOf (main.channels[ch], main.numSamples));
+    // Auto Gain compares this piece as it came in with what the Gate makes of it, before the Output section.
+    const bool measure = measuring();
+    if (measure)
+        autoGain.measureInput ({ main.channels, main.numChannels, main.numSamples });
 
     // The input as it came in, delayed by the latency into time with the Gate's output, for Global Bypass to play.
     const AudioBlock dryPiece { dryPointers.data(), main.numChannels, main.numSamples };
@@ -173,12 +184,9 @@ void Engine::processPiece (AudioBlock main, const ConstAudioBlock* sidechain)
     // Key Listen fades the output to the key and back; let go and settled, the audio plays bit for bit.
     plugkit::crossfade (listenShare, main, { heardPiece.channels, heardPiece.numChannels, heardPiece.numSamples });
 
-    for (int i = 0; i < main.numSamples; ++i)
-    {
-        const auto g = static_cast<float> (gain.next());
-        for (int ch = 0; ch < main.numChannels; ++ch)
-            main.channels[ch][i] *= g;
-    }
+    if (measure)
+        autoGain.measureOutput ({ main.channels, main.numChannels, main.numSamples });
+    output.process (main);
 
     // Global Bypass fades the output to the input; settled, the input plays bit for bit, a latency late.
     plugkit::crossfade (bypassShare, main, { dryPiece.channels, dryPiece.numChannels, dryPiece.numSamples });

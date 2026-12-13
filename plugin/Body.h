@@ -4,13 +4,16 @@
 // Reduction and Output meters at its right, and the controls sit on one floating slab at the bottom centre, its bell
 // rising into the graph's fading lower edge.
 //
-// Up front, only what someone new to gates needs, each with its value and a line saying what it does: Gate Threshold,
+// Up front, only what someone new to gates needs: Gate Threshold,
 // Depth (Gate Range) and Character (Gate Character: Gate Attack, Gate Hold and Gate Release together, Tight to Natural,
 // along the Gate Source's path, on which every Factory Preset is a point). The Gate Source itself is the footer's Source selector. The gate is also set on the graph, as comp1's display
 // sets its compressor: Gate Threshold is a line dragged up and down, Depth a handle under it whose drop shows how far
 // the gaps go down, and the Timing inset in the graph's corner draws the Gate opening and closing, with a handle each
-// for the Gate's attack, hold and release. Gate Mode, picked once per use, sits in the graph's top-left corner
-// beside the Gate's state.
+// for the Gate's attack, hold and release. Gate Mode, picked once per use, sits in the graph's top-left corner. As every
+// plugin in the suite (plugkit's one label system, eq1's): each knob has its name under it, its value shows in its Knob
+// Readout while the pointer is over it or it is dragged (a double-click there types one, a double-click on the knob
+// resets it), and what it does shows in the help strip under the footer (staple::setHelp). The graph's values (the
+// Threshold pill, the Depth caption, the Timing inset's times) show only while hovered or dragged.
 //
 // The footer's Advanced (plugkit-ui's FooterAdvanced) opens the advanced row above the main row, every other control
 // in three groups: Timing (the trims Gate Attack Trim, Gate Hold Trim and Gate Release Trim, each nudging its time up
@@ -71,8 +74,8 @@ constexpr int heroWidth = 156;
 // The Timing inset, in the graph's top-left corner under Gate Mode: the Gate opening and closing as a shape, rising
 // over its attack, held open over its hold once the sound falls under Gate Threshold, and falling over its release, in
 // three equal parts, each part's handle placed along it by that time (as a time knob would turn: log for attack and
-// release). Dragging a handle left and right moves that time, by its trim from where Character sets it (Shift for
-// fine), one gesture, one undo step, stopping where the trim does; a double-click takes the trim off. Each part is captioned with its name and value. Only the handles take the mouse, so a press anywhere
+// release). Each part is named under it, and reads its time there while its handle is hovered or dragged. Dragging a handle left and right moves that time, by its trim from where Character sets it (Shift for
+// fine), one gesture, one undo step, stopping where the trim does; a double-click takes the trim off. Only the handles take the mouse, so a press anywhere
 // else passes through to the graph; a screen reader skips it, the advanced row's knobs being the same controls.
 class TimingInset final : public juce::Component, private plugkit::ui::EditorTick::Client
 {
@@ -136,10 +139,6 @@ public:
     // After the advanced row opens or closes, by setExpanded or a restored session: the footer's Advanced shows it.
     std::function<void (bool expanded)> onExpandedChange;
 
-    // What the Gate is doing now, as the graph's corner reads it: "Open", "Closed" (some gain reduction in Gate
-    // mode), "Ducking" (some in Duck mode) or "Bypassed".
-    juce::String stateText() const { return state; }
-
     plugkit::ui::LevelGraph& levelGraph() { return graph; }
     // plugkit's Threshold Line and Depth Line (Depth is Gate Range), over the graph.
     plugkit::ui::ThresholdLine& thresholdLine() { return threshold; }
@@ -174,13 +173,11 @@ public:
 
 private:
     // Reads Character, dims what does nothing (Gate Ratio and Gate Knee in Duck, a filter or Lookahead switched
-    // off), follows Key Listen, and reads the Gate's state.
+    // off), and follows Key Listen.
     void tick (double) override;
     LabelledKnob& addKnob (const juce::String& parameterId, const juce::String& label);
     juce::RangedAudioParameter& parameter (const juce::String& id);
     void setUpToggle (staple::IconButton& button);
-    // Where the Gate's state is drawn.
-    juce::Rectangle<float> stateArea() const;
     // The advanced row's groups, for their captions: name and area.
     std::vector<std::pair<juce::String, juce::Rectangle<int>>> groups;
 
@@ -208,7 +205,6 @@ private:
     LabelledKnob *attackKnob = nullptr, *holdKnob = nullptr, *releaseKnob = nullptr;
     LabelledKnob *highPassKnob = nullptr, *lowPassKnob = nullptr;
     LabelledKnob *ratioKnob = nullptr, *kneeKnob = nullptr, *hysteresisKnob = nullptr, *lookaheadKnob = nullptr;
-    juce::String state { "Open" };
     // The advanced row as last laid out, to tell when a restored session opens or closes it.
     bool expandedShown = false;
 };

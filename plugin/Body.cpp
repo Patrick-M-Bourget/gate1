@@ -4,6 +4,7 @@
 #include "plugkit/ui/TimeEffectView.h"
 #include "plugkit/ui/ValueText.h"
 #include "plugkit/ui/staple/Fonts.h"
+#include "plugkit/ui/staple/Help.h"
 #include "plugkit/ui/staple/Layout.h"
 #include "plugkit/ui/staple/Painting.h"
 #include "plugkit/ui/staple/Tokens.h"
@@ -194,7 +195,8 @@ void TimingInset::paint (juce::Graphics& g)
     g.setColour (colour::curveMain);
     g.strokePath (shape, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    // Each part's name and value under it.
+    // Each part's name under it, and its time under that only while its handle is hovered or dragged, as every value
+    // on a graph in the suite (plugkit's design-system/components/Handles).
     for (size_t i = 0; i < 3; ++i)
     {
         const auto which = static_cast<Handle> (i);
@@ -203,10 +205,11 @@ void TimingInset::paint (juce::Graphics& g)
         g.setFont (staple::readoutLabelFont());
         g.setColour (lit ? colour::text1 : staple::tokens::readout::label);
         g.drawText (timingNames[i], caption, juce::Justification::centred, false);
+        if (! lit)
+            continue;
         g.setFont (staple::readoutValueFont());
         g.setColour (staple::tokens::readout::value);
-        g.drawText (timeText (shownMs[i]), caption.translated (0.0f, 13.0f), juce::Justification::centred,
-                    false);
+        g.drawText (timeText (shownMs[i]), caption.translated (0.0f, 13.0f), juce::Justification::centred, false);
     }
 
     for (size_t i = 0; i < 3; ++i)
@@ -328,9 +331,9 @@ Body::Body (PluginProcessor& p)
       gateMode (parameter (ids::gateModeId)),
       detectionSource (parameter (ids::detectionSourceId)),
       keyFilterSlope (parameter (ids::keyFilterSlopeId)),
-      thresholdHero ("Threshold", "Opens above this level", staple::tokens::knob::gain),
-      depthHero ("Depth", "How quiet the gaps get", staple::tokens::knob::gain),
-      characterHero ("Character", "How fast it opens and closes", staple::tokens::knob::gain),
+      thresholdHero ("Threshold", "The gate opens when the sound gets louder than this.", staple::tokens::knob::gain),
+      depthHero ("Depth", "How far the gaps between hits drop. Full depth is silence.", staple::tokens::knob::gain),
+      characterHero ("Character", "How fast it opens and closes, from Tight to Natural, for the Source you picked.", staple::tokens::knob::gain),
       thresholdAttachment (parameter (ids::thresholdId), thresholdHero.knob()),
       depthAttachment (parameter (ids::rangeId), depthHero.knob()),
       characterAttachment (parameter (ids::characterId), characterHero.knob())
@@ -360,12 +363,10 @@ Body::Body (PluginProcessor& p)
         const auto name = parameter (id).getName (64);
         hero->knob().setName (name);
         hero->knob().setTitle (name);
-        hero->knob().setTooltip (hero->hintText());
     }
     auto& character = characterHero.knob();
     character.setName ("Gate Character");
     character.setTitle ("Gate Character");
-    character.setTooltip ("Tight to Natural: how fast the Gate opens and closes, for the Gate Source. Each preset is a point on it");
     character.setDoubleClickReturnValue (true, defaultCharacter);
     character.textFromValueFunction = [] (double v) { return characterText (v); };
     characterHero.setEnds ("Tight", "Natural");
@@ -381,7 +382,7 @@ Body::Body (PluginProcessor& p)
     {
         k->knob().setBipolar (true);
         k->knob().setDoubleClickReturnValue (true, 0.0);
-        k->knob().setTooltip (juce::String ("Nudges the ") + what + " faster or slower from where Character sets it");
+        k->setHint (juce::String ("Nudges the ") + what + " faster or slower from where Character sets it.");
     }
     highPassKnob = &addKnob (ids::keyHighPassId, "Low cut");
     lowPassKnob = &addKnob (ids::keyLowPassId, "High cut");
@@ -392,17 +393,30 @@ Body::Body (PluginProcessor& p)
     highPassKnob->off = [this] { return ! processor.heldSettings().keyHighPassOn; };
     lowPassKnob->off = [this] { return ! processor.heldSettings().keyLowPassOn; };
     lookaheadKnob->off = [this] { return ! processor.heldSettings().lookaheadOn; };
+    // What each control does, in the help strip under the footer (staple::setHelp): the knobs' hints, and the
+    // switches' and buttons' lines below. Nothing in the body pops up a tooltip of its own.
+    highPassKnob->setHint ("Cuts lows from what the gate listens to. You still hear them.");
+    lowPassKnob->setHint ("Cuts highs from what the gate listens to. You still hear them.");
+    ratioKnob->setHint (juce::String::fromUTF8 ("How hard it turns the gaps down. \xe2\x88\x9e:1 is a hard gate. Does nothing in Duck."));
+    kneeKnob->setHint ("Softens the edge at the threshold.");
+    hysteresisKnob->setHint ("It closes this far under the threshold, so it doesn't chatter.");
+    lookaheadKnob->setHint ("Opens a little early so the first hit isn't cut. Adds latency.");
 
     for (auto* button : { &keyHighPass, &keyLowPass, &keyListen, &lookaheadOn })
         setUpToggle (*button);
+    staple::setHelp (keyHighPass, "Turns the low cut on what the gate listens to on or off.", "Low cut");
+    staple::setHelp (keyLowPass, "Turns the high cut on what the gate listens to on or off.", "High cut");
+    staple::setHelp (keyListen, "Hear what the gate is listening to.", "Key Listen");
+    staple::setHelp (lookaheadOn, "Turns Lookahead on or off. On adds latency.", "Lookahead");
+    staple::setHelp (gateMode, "Gate cuts the gaps. Duck turns the sound down while the key plays.", "Gate Mode");
+    staple::setHelp (detectionSource, "Listen to this track, or to a sidechain from your DAW.", "Key");
+    staple::setHelp (keyFilterSlope, "How steep the key filters cut.", "Slope");
     keyHighPassAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (ids::keyHighPassOnId), keyHighPass);
     keyLowPassAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (ids::keyLowPassOnId), keyLowPass);
     lookaheadAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (ids::lookaheadOnId), lookaheadOn);
     keyListen.setToggleState (processor.keyListen(), juce::dontSendNotification);
     keyListen.onClick = [this] { processor.setKeyListen (keyListen.getToggleState()); };
     keyListen.setLitColour (colour::curveMain);
-    for (int i = 0; i < static_cast<int> (parameterRanges::keyFilterSlopes.size()); ++i)
-        keyFilterSlope.segment (i).setTooltip ("Key filter slope: " + valueText::slope (parameterRanges::keyFilterSlopes[static_cast<std::size_t> (i)]));
 
     // Tab goes as the eye does: Gate Mode, the main row left to right, then the advanced row (the footer's Advanced,
     // which opens it, is the footer's).
@@ -429,7 +443,6 @@ Body::~Body() = default;
 void Body::setUpToggle (staple::IconButton& button)
 {
     button.setClickingTogglesState (true);
-    button.setTooltip (button.getName());
     button.setTitle (button.getName());
     addAndMakeVisible (button);
 }
@@ -518,34 +531,10 @@ void Body::tick (double)
 
     if (keyListen.getToggleState() != settings.keyListen)
         keyListen.setToggleState (settings.keyListen, juce::dontSendNotification);
-
-    const bool bypassed = processor.globalBypassValue().load() > 0.5f;
-    const bool reducing = reduction.shownDb() > 1.0;
-    const juce::String now = bypassed ? "Bypassed" : ! reducing ? "Open" : gating ? "Closed" : "Ducking";
-    if (now != state)
-    {
-        state = now;
-        repaint (stateArea().toNearestInt().expanded (4));
-    }
-}
-
-juce::Rectangle<float> Body::stateArea() const
-{
-    // Right of the Gate Mode switch, in the graph's top-left corner, as a time effect's State Light follows its View
-    // Switch (TimeEffectView's lightGap and lightWidth).
-    using plugkit::ui::TimeEffectView;
-    return { static_cast<float> (gateMode.getRight() + TimeEffectView::lightGap), static_cast<float> (gateMode.getY()),
-             static_cast<float> (TimeEffectView::lightWidth), static_cast<float> (SegmentedSwitch::height) };
 }
 
 void Body::paintOverChildren (juce::Graphics& g)
 {
-    // The Gate's state, as every plugin's State Light (staple::paintStateLight): its dot amber while it lets the audio
-    // through, dim while it holds it down, dimmer under Global Bypass, then the word.
-    const bool passing = state == "Open";
-    staple::paintStateLight (g, stateArea(), state == "Bypassed" ? colour::text3.withMultipliedAlpha (0.5f) : passing ? colour::curveMain : colour::text3,
-                             state);
-
     if (! isExpanded())
         return;
     // The advanced row's group captions.
@@ -553,14 +542,9 @@ void Body::paintOverChildren (juce::Graphics& g)
     g.setColour (colour::curveMain);
     for (const auto& [name, r] : groups)
         g.drawText (name.toUpperCase(), r.withHeight (layout::captionHeight), juce::Justification::centredLeft, false);
-    // Detection Source's label, just over its switch, in the readouts' look.
-    g.setFont (staple::readoutLabelFont());
-    g.setColour (staple::tokens::readout::label);
-    g.drawText ("Key", juce::Rectangle<int> (detectionSource.getX(), detectionSource.getY() - keyLabelHeight - 2, detectionSource.getWidth(), keyLabelHeight),
-                juce::Justification::centred, false);
-    // Key Filter Slope's label, just over its switch.
-    g.drawText ("Slope", juce::Rectangle<int> (keyFilterSlope.getX(), keyFilterSlope.getY() - keyLabelHeight - 2, keyFilterSlope.getWidth(), keyLabelHeight),
-                juce::Justification::centred, false);
+    // Detection Source's and Key Filter Slope's names, each under its switch as a knob's is under it (paintKnobName).
+    for (auto [name, control] : { std::pair { "Key", &detectionSource }, std::pair { "Slope", &keyFilterSlope } })
+        staple::paintKnobName (g, { name }, juce::Rectangle<int> (control->getX(), control->getBottom() + LabelledKnob::gap, control->getWidth(), keyLabelHeight));
 }
 
 void Body::resized()
@@ -604,7 +588,7 @@ void Body::resized()
     // The Gate Threshold line and the Depth drop take the graph's scale, so they cover exactly the graph.
     threshold.setBounds (top);
     depth.setBounds (top);
-    // Gate Mode, chosen once per use, in the graph's top-left corner with the Gate's state beside it, and the Timing
+    // Gate Mode, chosen once per use, in the graph's top-left corner, and the Timing
     // inset under it, at a time effect's View Switch's inset (TimeEffectView's switchLeft and switchTop).
     using plugkit::ui::TimeEffectView;
     gateMode.setBounds (top.getX() + TimeEffectView::switchLeft, top.getY() + TimeEffectView::switchTop, gateMode.idealWidth(),
@@ -631,7 +615,7 @@ void Body::resized()
         const auto captionArea = advanced.removeFromTop (layout::captionHeight);
         auto row = advanced;
         // A switch beside a knob lines up with the knob's face.
-        const auto faceY = [&row] { return row.getY() + LabelledKnob::labelHeight + LabelledKnob::gap + static_cast<int> (smallKnob) / 2; };
+        const auto faceY = [&row, this] { return row.getY() + attackKnob->knob().getIdealSize() / 2; };
         const auto place = [&row, column] (LabelledKnob* k) { k->setBounds (row.removeFromLeft (column).withHeight (k->idealHeight())); };
         const auto placeButton = [&] (juce::Component& b) {
             b.setBounds (juce::Rectangle<int> (buttonSize, buttonSize).withCentre ({ row.getX() + buttonSize / 2, faceY() }));
@@ -660,15 +644,16 @@ void Body::resized()
         place (lowPassKnob);
         placeButton (keyListen);
         row.removeFromLeft (gap);
-        // One column: the key's source under its label, and Key Filter Slope under its own, the two filling the
-        // knobs' height.
+        // One column: the key's source with its name under it, and Key Filter Slope with its own on the knobs' names'
+        // line, the two filling the knobs' height.
         {
             const auto columnArea = row.removeFromLeft (switchColumn).withHeight (smallRow);
             const auto centred = [&columnArea] (int w, int y) {
                 return juce::Rectangle<int> (w, SegmentedSwitch::height).withPosition (columnArea.getCentreX() - w / 2, columnArea.getY() + y);
             };
-            detectionSource.setBounds (centred (detectionSource.idealWidth(), keyLabelHeight + 2));
-            keyFilterSlope.setBounds (centred (keyFilterSlope.idealWidth(), smallRow - SegmentedSwitch::height));
+            const int slopeTop = attackKnob->labelTop() - LabelledKnob::gap - SegmentedSwitch::height;
+            detectionSource.setBounds (centred (detectionSource.idealWidth(), std::max (0, slopeTop - keyLabelHeight - LabelledKnob::gap - SegmentedSwitch::height - 2)));
+            keyFilterSlope.setBounds (centred (keyFilterSlope.idealWidth(), slopeTop));
         }
         group (2, "Detection");
         for (auto* k : { ratioKnob, kneeKnob, hysteresisKnob })

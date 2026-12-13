@@ -154,9 +154,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                                                               "Key Filter Slope",
                                                               juce::StringArray { "12", "24", "48" },
                                                               0,
-                                                              juce::AudioParameterChoiceAttributes().withLabel ("dB/oct")),
-                floatParameter (outputGainId, "Output Gain", linearRange (ranges::outputGain), defaults.outputGainDb, withText (2, "dB")),
-                onOff (globalBypassId, "Global Bypass", defaults.globalBypass));
+                                                              juce::AudioParameterChoiceAttributes().withLabel ("dB/oct")));
+    plugkit::ui::addOutputParameters (layout);
+    layout.add (onOff (globalBypassId, "Global Bypass", defaults.globalBypass));
     return layout;
 }
 
@@ -180,7 +180,7 @@ SettingsReader::SettingsReader (juce::AudioProcessorValueTreeState& parameters)
       keyLowPassOn (parameters.getRawParameterValue (keyLowPassOnId)),
       keyLowPass (parameters.getRawParameterValue (keyLowPassId)),
       keyFilterSlope (parameters.getRawParameterValue (keyFilterSlopeId)),
-      outputGain (parameters.getRawParameterValue (outputGainId)),
+      output (parameters),
       globalBypass (parameters.getRawParameterValue (globalBypassId))
 {
 }
@@ -215,7 +215,8 @@ Settings SettingsReader::read() const
              .keyLowPassOn = on (keyLowPassOn),
              .keyLowPassHz = plain (keyLowPass),
              .keyFilterSlope = parameterRanges::keyFilterSlopes[static_cast<std::size_t> (std::clamp (choice (keyFilterSlope), 0, 2))],
-             .outputGainDb = plain (outputGain),
+             .output = output.read(),
+             .autoGain = output.autoGain(),
              .globalBypass = on (globalBypass) };
 }
 

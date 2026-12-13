@@ -1,7 +1,8 @@
 #pragma once
 
 // gate1's DSP Engine: plain C++, with no JUCE (tests/engine/NoJuce.cmake checks it). The audio goes through plugkit's
-// Gate (plugkit/Gate.h), then Key Listen, then Output Gain, gliding to each new level (plugkit's Smoother), with Global
+// Gate (plugkit/Gate.h), then Key Listen, then the Output section (plugkit's OutputStage, eq1's: Output Gain plus Auto
+// Gain, Output Pan in its Pan Mode and Phase Invert), each gliding to its new level (plugkit's Smoother), with Global
 // Bypass over all three: it crossfades the output to the input, delayed into time, while the Gate keeps working
 // underneath, so the meters still show what it would do (plugkit's ADR 0003). The Plugin Shell (plugin/) owns one, and
 // feeds it its Settings, its audio and its Sidechain on the audio thread.
@@ -9,6 +10,9 @@
 // Key Listen plays the Gate's own detection signal (plugkit's GateStage::detectionSignal()), the key after the key
 // filters exactly as the Gate heard it. With Gate Lookahead on, it is delayed by the latency less how far the Gate
 // heard ahead, so it plays in time with the audio.
+//
+// Auto Gain is plugkit's MeasuredAutoGain: the input's loudness against what the Gate gives, measured while Global
+// Bypass and Key Listen are off, handed to the Output section as gain on top of Output Gain. Off by default.
 //
 // The level taps: the Output Level is read with readOutputLevel(), and the level history, a LevelRecord for each
 // 16-sample run of plugkit's run grid, with readLevels() and skipLevels(), each from one reader thread (the editor's).
@@ -19,13 +23,16 @@
 #include "plugkit/DelayLine.h"
 #include "plugkit/Detection.h"
 #include "plugkit/Gate.h"
+#include "plugkit/MeasuredAutoGain.h"
 #include "plugkit/OutputLevel.h"
 #include "plugkit/OutputLevelTap.h"
+#include "plugkit/OutputStage.h"
 #include "plugkit/RunGrid.h"
 #include "plugkit/TapRing.h"
 #include "plugkit/Smoother.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <vector>
 
@@ -74,6 +81,9 @@ public:
     // The most one readLevels() can return, at the sample rate last prepared.
     int levelHistoryCapacity() const { return levels.capacity(); }
 
+    // Auto Gain's correction now, in dB: what the Output section adds to Output Gain while Auto Gain is on. Any thread.
+    double autoGainDb() const { return autoGainNow.load (std::memory_order_relaxed); }
+
 private:
     // The Gate's settings and its Detection EQ, from the current settings.
     plugkit::dynamics::GateSettings gateSettings() const;
@@ -82,14 +92,19 @@ private:
     void apply (bool snap);
     // A piece of at most a run, from the run grid's runPosition.
     void processPiece (AudioBlock main, const ConstAudioBlock* sidechain);
-    // The gain Output Gain asks for. Global Bypass leaves it as it is underneath and crossfades past it.
-    double targetGain() const;
+    // Hands the Output section its settings and, while Auto Gain is on, its correction. Global Bypass leaves the
+    // section as it is underneath and crossfades past it.
+    void applyOutput (bool snap);
+    // Whether Auto Gain measures now: not while Global Bypass or Key Listen changes what the output plays.
+    bool measuring() const { return ! current.globalBypass && ! current.keyListen; }
 
     Settings current;
     plugkit::dynamics::GateStage gate;
     plugkit::DelayLine keyDelay;           // delays the Gate's detection signal into time with the audio, for Key Listen
     plugkit::Smoother listenShare;         // 0 plays the audio, 1 the key
-    plugkit::Smoother gain;
+    plugkit::OutputStage output;
+    plugkit::MeasuredAutoGain autoGain;
+    std::atomic<double> autoGainNow { 0.0 };
     plugkit::Smoother bypassShare;         // 0 plays the processed audio, 1 the input (Global Bypass)
     plugkit::DelayLine dryDelay;           // delays the input into time with the Gate's output, for Global Bypass
     std::vector<std::vector<float>> dry;   // per main channel, a run of the delayed input

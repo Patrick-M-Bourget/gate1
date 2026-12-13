@@ -179,7 +179,7 @@ TEST_CASE ("Settings moved every block, as host automation does, make no click")
     for (int start = 0; start < 96000; start += block)
     {
         const int b = start / block;
-        settings.outputGainDb = (b % 2 == 0) ? -12.0 : 6.0;          // 18 dB every block
+        settings.output.gainDb = (b % 2 == 0) ? -12.0 : 6.0;          // 18 dB every block
         settings.thresholdDb = (b % 3 == 0) ? -60.0 : -40.0;         // stays under the sine: open
         settings.rangeDb = 20.0 + (b % 5) * 10.0;
         engine->setSettings (settings);

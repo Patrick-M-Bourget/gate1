@@ -20,6 +20,14 @@ staple::ChoiceChip::Config sourceChipConfig (PluginProcessor& processor)
     config.steps = false;
     return config;
 }
+
+// eq1's output popover, with no Output Meter toggle (gate1's meters always show), and Auto Gain's tooltip for a gate.
+plugkit::ui::OutputPopover::Options outputPopoverOptions()
+{
+    plugkit::ui::OutputPopover::Options options;
+    options.autoGainTooltip = "Auto Gain: brings the output back to the input's loudness, so you hear the gating without a level change";
+    return options;
+}
 } // namespace
 
 Footer::Footer (PluginProcessor& p)
@@ -27,6 +35,7 @@ Footer::Footer (PluginProcessor& p)
       processor (p),
       bypass (p.parameterState(), parameters::globalBypassId),
       source (*p.parameterState().getParameter (parameters::sourceId), p.session().editHistory(), "Source", sourceChipConfig (p)),
+      popover (p, p.parameterState(), outputPopoverOptions()),
       uiScale (p.session())
 {
     setName ("Footer");
@@ -38,6 +47,7 @@ Footer::Footer (PluginProcessor& p)
     outputGainAttachment = std::make_unique<juce::SliderParameterAttachment> (
         *p.parameterState().getParameter (parameters::outputGainId), output.outputGain());
     output.outputGain().onValueChange = [this] { tick (0.0); };
+    popover.attachTo (output, *this);
     int order = 0;
     for (juce::Component* child : { static_cast<juce::Component*> (&bypass), static_cast<juce::Component*> (&source),
                                     static_cast<juce::Component*> (&advancedToggle), static_cast<juce::Component*> (&output),
@@ -52,7 +62,9 @@ Footer::Footer (PluginProcessor& p)
 void Footer::tick (double)
 {
     const auto settings = processor.heldSettings();
-    const auto text = plugkit::ui::outputReadoutText (settings.outputGainDb);
+    // Output Gain, plus Auto Gain's correction while it is on, as eq1's readout shows its estimate.
+    const auto text = plugkit::ui::outputReadoutText (settings.output.gainDb + (settings.autoGain ? processor.autoGainDb() : 0.0),
+                                                      plugkit::ui::outputGainSilentDb);
     if (output.getButtonText() != text)
     {
         output.setButtonText (text);
