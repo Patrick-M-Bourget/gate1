@@ -1,6 +1,7 @@
 #include "Body.h"
 
 #include "Parameters.h"
+#include "plugkit/ui/TimeEffectView.h"
 #include "plugkit/ui/ValueText.h"
 #include "plugkit/ui/staple/Fonts.h"
 #include "plugkit/ui/staple/Layout.h"
@@ -310,8 +311,8 @@ std::unique_ptr<juce::AccessibilityHandler> TimingInset::createAccessibilityHand
 namespace
 {
 constexpr float smallKnob = 46.0f;
-// The KEY and SLOPE labels' height, over their switches.
-constexpr int keyLabelHeight = 16;
+// The Key and Slope labels' height, over their switches: a small knob's name's.
+constexpr int keyLabelHeight = LabelledKnob::labelHeight;
 } // namespace
 
 Body::Body (PluginProcessor& p)
@@ -530,28 +531,26 @@ void Body::tick (double)
 
 juce::Rectangle<float> Body::stateArea() const
 {
-    // Right of the Gate Mode switch, in the graph's top-left corner.
-    return { static_cast<float> (gateMode.getRight()) + 16.0f, static_cast<float> (gateMode.getY()), 120.0f,
-             static_cast<float> (SegmentedSwitch::height) };
+    // Right of the Gate Mode switch, in the graph's top-left corner, as a time effect's State Light follows its View
+    // Switch (TimeEffectView's lightGap and lightWidth).
+    using plugkit::ui::TimeEffectView;
+    return { static_cast<float> (gateMode.getRight() + TimeEffectView::lightGap), static_cast<float> (gateMode.getY()),
+             static_cast<float> (TimeEffectView::lightWidth), static_cast<float> (SegmentedSwitch::height) };
 }
 
 void Body::paintOverChildren (juce::Graphics& g)
 {
-    // The Gate's state: a dot (amber while it lets the audio through, dim while it holds it down) and the word.
-    const auto area = stateArea();
+    // The Gate's state, as every plugin's State Light (staple::paintStateLight): its dot amber while it lets the audio
+    // through, dim while it holds it down, dimmer under Global Bypass, then the word.
     const bool passing = state == "Open";
-    const juce::Rectangle<float> dot { area.getX(), area.getCentreY() - 3.5f, 7.0f, 7.0f };
-    g.setColour (state == "Bypassed" ? colour::text3.withMultipliedAlpha (0.5f) : passing ? colour::curveMain : colour::text3);
-    g.fillEllipse (dot);
-    g.setColour (passing ? colour::text2 : colour::text3);
-    g.setFont (staple::capsLabelFont());
-    g.drawText (state.toUpperCase(), area.withTrimmedLeft (15.0f), juce::Justification::centredLeft, false);
+    staple::paintStateLight (g, stateArea(), state == "Bypassed" ? colour::text3.withMultipliedAlpha (0.5f) : passing ? colour::curveMain : colour::text3,
+                             state);
 
     if (! isExpanded())
         return;
     // The advanced row's group captions.
-    g.setFont (staple::font (size::fs1, staple::Weight::bold).withExtraKerningFactor (size::capsTracking));
-    g.setColour (colour::curveMain.withAlpha (0.8f));
+    g.setFont (staple::captionFont());
+    g.setColour (colour::curveMain);
     for (const auto& [name, r] : groups)
         g.drawText (name.toUpperCase(), r.withHeight (layout::captionHeight), juce::Justification::centredLeft, false);
     // Detection Source's label, just over its switch, in the readouts' look.
@@ -606,9 +605,11 @@ void Body::resized()
     threshold.setBounds (top);
     depth.setBounds (top);
     // Gate Mode, chosen once per use, in the graph's top-left corner with the Gate's state beside it, and the Timing
-    // inset under it.
-    gateMode.setBounds (top.getX() + 14, top.getY() + 10, gateMode.idealWidth(), SegmentedSwitch::height);
-    timing.setBounds (top.getX() + 14, gateMode.getBottom() + 10, TimingInset::width, TimingInset::height);
+    // inset under it, at a time effect's View Switch's inset (TimeEffectView's switchLeft and switchTop).
+    using plugkit::ui::TimeEffectView;
+    gateMode.setBounds (top.getX() + TimeEffectView::switchLeft, top.getY() + TimeEffectView::switchTop, gateMode.idealWidth(),
+                        SegmentedSwitch::height);
+    timing.setBounds (gateMode.getX(), gateMode.getBottom() + 10, TimingInset::width, TimingInset::height);
     threshold.keepPillClearOf (threshold.getLocalArea (this, timing.getBounds()).toFloat());
     // The Depth floor stays clear of the graph's faded lower edge and the slab's bell.
     depth.keepFloorAbove (depthFloorFromBottom);
