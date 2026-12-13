@@ -274,7 +274,7 @@ TEST_CASE ("The footer's Advanced opens the advanced row above the main row, and
     CHECK (advancedOf (host).isOpen());
 }
 
-TEST_CASE ("The slab has no side column: closed it floats centred around the main row alone, open it runs the body's width")
+TEST_CASE ("The slab has no side column: closed it floats centred around the main row alone, open only as much wider as the advanced row needs")
 {
     Editor host;
     auto& body = bodyOf (host);
@@ -285,12 +285,14 @@ TEST_CASE ("The slab has no side column: closed it floats centred around the mai
     CHECK (std::abs (slab.getBounds().getCentreX() - body.getLocalBounds().getCentreX()) <= 1);
     CHECK (heroes.getX() - slab.getX() == staple::ControlSlab::paddingSide);
     CHECK (slab.getRight() - heroes.getRight() == staple::ControlSlab::paddingSide);
-    // Open: the body's width, the main row still centred and where it was.
+    // Open: still floating centred, never the window's width (eq1's floating shape, plugkit's standard), the main row
+    // still centred and where it was.
     click (advancedOf (host));
     host.settle();
     REQUIRE (body.isExpanded());
-    CHECK (slab.getX() == 0);
-    CHECK (slab.getWidth() == body.getWidth());
+    CHECK (std::abs (slab.getBounds().getCentreX() - body.getLocalBounds().getCentreX()) <= 1);
+    CHECK (slab.getX() > 0);
+    CHECK (slab.getWidth() < body.getWidth());
     CHECK (body.thresholdControl().getBounds().getUnion (body.characterControl().getBounds()) == heroes);
     // The advanced row's groups spread evenly: as much space before Timing as after Detection, within rounding.
     const auto first = body.advancedKnob (ids::attackTrimId).getBounds();
@@ -299,6 +301,8 @@ TEST_CASE ("The slab has no side column: closed it floats centred around the mai
     const int after = slab.getRight() - staple::ControlSlab::paddingSide - last.getRight();
     CHECK (before >= 0);
     CHECK (std::abs (before - after) <= 2);
+    // Only as wide as the advanced row: no spare width beside it.
+    CHECK (before <= 2);
     // The advanced row's knobs keep plugkit's column width.
     CHECK (first.getWidth() == staple::tokens::layout::controlColumn);
 }

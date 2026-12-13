@@ -152,10 +152,9 @@ void TimingInset::tick (double)
 void TimingInset::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+    // A raised card floating on the graph, with no outline (Pat, Dec 13: no rectangular outlines on a visualizer).
     g.setColour (colour::raised.withAlpha (0.9f));
     g.fillRoundedRectangle (bounds, size::r3);
-    g.setColour (colour::line2);
-    g.drawRoundedRectangle (bounds, size::r3, 1.0f);
 
     const auto plot = plotArea();
     const float third = plot.getWidth() / 3.0f;
@@ -565,8 +564,9 @@ void Body::resized()
     const int detectionWidth = 3 * column + buttonSize + column;
     const std::vector<int> groupWidths { timingWidth, keyWidth, detectionWidth };
     const int advancedWidth = timingWidth + keyWidth + detectionWidth + 2 * groupGap;
-    // Closed, the slab floats centred around the main row; open, it runs the body's width.
-    const int slabWidth = expanded ? area.getWidth() : 2 * ControlSlab::paddingSide + mainWidth;
+    // eq1's floating shape (plugkit's standard): the slab floats centred around the main row, never the window's width;
+    // open, it grows up over the graph and only as much wider as the advanced row needs.
+    const int slabWidth = 2 * ControlSlab::paddingSide + (expanded ? std::max (mainWidth, advancedWidth) : mainWidth);
     const int advancedHeight = expanded ? layout::captionHeight + smallRow + layout::advancedGap : 0;
     const int slabHeight = ControlSlab::bell + ControlSlab::paddingTop + advancedHeight + heroRow + ControlSlab::paddingBottom;
     const auto slabBounds = area.withSizeKeepingCentre (std::min (slabWidth, area.getWidth()), slabHeight).withBottomY (area.getBottom());
