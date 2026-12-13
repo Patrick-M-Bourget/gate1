@@ -55,6 +55,51 @@ TEST_CASE ("The Output readout reads Output Gain, and greys out under Global Byp
     CHECK (output.isNotApplied());
 }
 
+TEST_CASE ("The footer is laid out as every plugin's: Global Bypass, the Source selector, then Advanced, the Output readout and UI Scale")
+{
+    namespace footer = staple::tokens::footer;
+    Editor host;
+    auto& editor = dynamic_cast<gate1::PluginEditor&> (*host.editor);
+    auto& bar = editor.footer();
+    for (juce::Component* c : { static_cast<juce::Component*> (&bar.globalBypass()), static_cast<juce::Component*> (&bar.sourceSelector()),
+                                static_cast<juce::Component*> (&bar.advanced()), static_cast<juce::Component*> (&bar.outputReadout()),
+                                static_cast<juce::Component*> (&bar.uiScaleMenu()) })
+    {
+        CAPTURE (c->getName());
+        CHECK (c->isShowing());
+        CHECK (bar.getLocalBounds().contains (c->getBounds()));
+        CHECK (c->getHeight() == footer::itemHeight);
+    }
+    // Global Bypass at the far left, the Source selector footer::gap after it.
+    CHECK (bar.globalBypass().getX() == footer::inset);
+    CHECK (bar.sourceSelector().getX() == bar.globalBypass().getRight() + footer::gap);
+    // On the right: Advanced first, then the Output readout, then UI Scale at the far right.
+    CHECK (bar.advanced().getRight() + footer::gap == bar.outputReadout().getX());
+    CHECK (bar.outputReadout().getRight() + footer::gap == bar.uiScaleMenu().getX());
+    CHECK (bar.uiScaleMenu().getRight() == bar.getWidth() - footer::inset);
+    CHECK (bar.sourceSelector().getRight() < bar.advanced().getX());
+}
+
+TEST_CASE ("The footer's power button switches Global Bypass, and \"Bypassed\" shows beside it while it is on")
+{
+    Editor host;
+    auto& editor = dynamic_cast<gate1::PluginEditor&> (*host.editor);
+    auto& bar = editor.footer();
+    CHECK (bar.globalBypass().button().getTitle() == "Global Bypass");
+    CHECK_FALSE (bar.globalBypass().isBypassedLabelShown());
+    const int sourceX = bar.sourceSelector().getX();
+    auto& power = bar.globalBypass().button();
+    const auto at = power.getLocalBounds().toFloat().getCentre();
+    power.mouseDown (harness::mouseEvent (power, at, juce::ModifierKeys::leftButtonModifier, at));
+    power.mouseUp (harness::mouseEvent (power, at, {}, at));
+    host.settleUntil ([&] { return host.value (gate1::parameters::globalBypassId) > 0.5f && bar.globalBypass().isBypassedLabelShown(); });
+    CHECK (host.value (gate1::parameters::globalBypassId) > 0.5f);
+    CHECK (bar.globalBypass().isBypassedLabelShown());
+    // The Source selector moves over to make room for "Bypassed".
+    CHECK (bar.sourceSelector().getX() > sourceX);
+    CHECK (bar.sourceSelector().getX() == bar.globalBypass().getRight() + staple::tokens::footer::gap);
+}
+
 TEST_CASE ("Cmd-B toggles Global Bypass, as one undo step")
 {
     Editor host;
@@ -67,21 +112,24 @@ TEST_CASE ("Cmd-B toggles Global Bypass, as one undo step")
     CHECK (host.value (gate1::parameters::globalBypassId) < 0.5f);
 }
 
-TEST_CASE ("The footer's Source chip picks the Gate Source and writes its settings, as one undo step")
+TEST_CASE ("The footer's Source selector picks the Gate Source and writes its settings, as one undo step")
 {
     using Catch::Matchers::WithinAbs;
     namespace ids = gate1::parameters;
     Editor host;
     auto& editor = dynamic_cast<gate1::PluginEditor&> (*host.editor);
-    auto& chip = editor.footer().sourceChip();
+    auto& selector = editor.footer().sourceSelector();
+    auto& chip = selector.chip();
     CHECK (chip.isShowing());
-    CHECK (chip.getButtonText() == "Source: Drums");
+    // eq1's look: "Source" as its label, the Source in its box.
+    CHECK (selector.getLabel() == "Source");
+    CHECK (chip.getButtonText() == "Drums");
     host.set (ids::thresholdId, -33.0f);
     const int steps = host.processor.session().editHistory().undoSteps();
 
     host.processor.chooseSource (gate1::Source::vocals);
-    host.settleUntil ([&] { return chip.getButtonText() == "Source: Vocals"; });
-    CHECK (chip.getButtonText() == "Source: Vocals");
+    host.settleUntil ([&] { return chip.getButtonText() == "Vocals"; });
+    CHECK (chip.getButtonText() == "Vocals");
     const auto vocals = gate1::settingsOf (gate1::Source::vocals);
     const auto middle = gate1::timingAt (gate1::Source::vocals, gate1::defaultCharacter);
     CHECK_THAT (host.value (ids::ratioId), WithinAbs (vocals.ratio, 1e-3));

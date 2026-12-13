@@ -6,16 +6,19 @@
 //
 // Up front, only what someone new to gates needs, each with its value and a line saying what it does: Gate Threshold,
 // Depth (Gate Range) and Character (Gate Character: Gate Attack, Gate Hold and Gate Release together, Tight to Natural,
-// along the Gate Source's path, on which every Factory Preset is a point). The Gate Source itself is the footer's chip. The gate is also set on the graph, as comp1's display
+// along the Gate Source's path, on which every Factory Preset is a point). The Gate Source itself is the footer's Source selector. The gate is also set on the graph, as comp1's display
 // sets its compressor: Gate Threshold is a line dragged up and down, Depth a handle under it whose drop shows how far
 // the gaps go down, and the Timing inset in the graph's corner draws the Gate opening and closing, with a handle each
 // for the Gate's attack, hold and release. Gate Mode, picked once per use, sits in the graph's top-left corner
 // beside the Gate's state.
 //
-// "Show advanced" opens the advanced row above the main row, every other control in three groups: Timing (the trims
-// Gate Attack Trim, Gate Hold Trim and Gate Release Trim, each nudging its time up or down from wherever Character
-// sets it and reading the time that results), Key filter (the key's Low cut and High cut with their switches, Key
-// Listen, Detection Source and Key Filter Slope, 12, 24 or 48 dB/oct for both cuts) and Detection (Gate Ratio, Gate Knee, Hysteresis, Gate Lookahead with its switch).
+// The footer's Advanced (plugkit-ui's FooterAdvanced) opens the advanced row above the main row, every other control
+// in three groups: Timing (the trims Gate Attack Trim, Gate Hold Trim and Gate Release Trim, each nudging its time up
+// or down from wherever Character sets it and reading the time that results), Key filter (the key's Low cut and High
+// cut with their switches, Key Listen, Detection Source and Key Filter Slope, 12, 24 or 48 dB/oct for both cuts) and
+// Detection (Gate Ratio, Gate Knee, Hysteresis, Gate Lookahead with its switch). Closed, the slab floats centred under
+// the graph around the main row alone; open, it runs the body's width, the advanced row's groups spread evenly across
+// it (staple::spreadEvenly) and the main row staying centred and put.
 // Character keeps its meaning whatever the trims do: it never reads anything but where it sits. Whether the advanced
 // row is open is saved with the session, so a project reopens as it was left.
 
@@ -32,7 +35,6 @@
 #include "plugkit/ui/staple/controls/HeroControl.h"
 #include "plugkit/ui/staple/controls/Knob.h"
 #include "plugkit/ui/staple/controls/LabelledKnob.h"
-#include "plugkit/ui/staple/controls/PillButton.h"
 #include "plugkit/ui/staple/controls/SegmentedSwitch.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -46,21 +48,21 @@
 namespace gate1
 {
 
-// A parameter's value as the controls read it: "1.0 ms", "120 ms", "1.5 kHz", "-40 dB", "Full" (an infinite Gate
-// Ratio) or "2.0:1".
+// A parameter's value as the controls read it, in eq1's style through plugkit-ui's ValueText: "2.5 ms", "120 ms",
+// "1.50 kHz", "−40.0 dB", "6.0 dB", "∞:1" (an infinite Gate Ratio) or "2:1".
 juce::String readoutText (const juce::String& parameterId, double plain);
-// A time as the Timing controls read it: "0.05 ms", "40 ms".
+// A time as the Timing controls read it, ValueText's time: "2.5 ms", "40 ms", "1.20 s"; under a millisecond to two
+// decimals ("0.05 ms"), as Gate Attack goes down to 0.01 ms.
 juce::String timeText (double ms);
 // Character's reading: "Tight", "Fairly tight", "Balanced", "Fairly natural" or "Natural".
 juce::String characterText (double character);
 
 // The suite's control row, as every plugin draws it (plugkit's staple/controls): an advanced-row knob reading its
-// value with readoutText, the main row's three hero controls, the Show advanced pill, Gate Mode's and Key Filter
-// Slope's switches, and the slab they sit on.
+// value with readoutText, the main row's three hero controls, Gate Mode's and Key Filter Slope's switches, and the
+// slab they sit on.
 using staple::ControlSlab;
 using staple::HeroControl;
 using staple::LabelledKnob;
-using staple::PillButton;
 using staple::SegmentedSwitch;
 
 // A hero control's column in the main row.
@@ -128,9 +130,11 @@ public:
     void paintOverChildren (juce::Graphics& g) override;
 
     // Whether the advanced row shows. Held by the processor, so it stays while the editor closes and opens again; it
-    // is in no session or Preset.
+    // is saved with the session as its view, in no Preset. The footer's Advanced sets it.
     bool isExpanded() const;
     void setExpanded (bool expanded);
+    // After the advanced row opens or closes, by setExpanded or a restored session: the footer's Advanced shows it.
+    std::function<void (bool expanded)> onExpandedChange;
 
     // What the Gate is doing now, as the graph's corner reads it: "Open", "Closed" (some gain reduction in Gate
     // mode), "Ducking" (some in Duck mode) or "Bypassed".
@@ -158,10 +162,11 @@ public:
     staple::IconButton& keyHighPassButton() { return keyHighPass; }
     staple::IconButton& keyLowPassButton() { return keyLowPass; }
     staple::IconButton& keyListenButton() { return keyListen; }
-    PillButton& expandButton() { return expand; }
 
-    static constexpr int meterWidth = 44, gap = 12, buttonSize = 24, column = 84, groupGap = 34, advancedGap = 22,
-                         captionHeight = 22, sideColumn = 168;
+    // The layout's numbers are plugkit's (staple::tokens::layout): the meters' width, the gap, the advanced row's
+    // knob column, the gap between its groups, its gap above the main row and its caption line. A switch beside a
+    // knob in the advanced row is gate1's own, as plugkit has no token for it.
+    static constexpr int buttonSize = 24;
     // How far the graph runs down behind the slab's bell, into its own fading lower edge.
     static constexpr int graphUnderBell = 34;
     // How far above the graph's bottom the Depth floor stops, so it stays clear of that edge and the slab.
@@ -194,7 +199,6 @@ private:
     SegmentedSwitch gateMode, detectionSource, keyFilterSlope;
     HeroControl thresholdHero, depthHero, characterHero;
     juce::SliderParameterAttachment thresholdAttachment, depthAttachment, characterAttachment;
-    PillButton expand { "Show advanced" };
     staple::IconButton keyHighPass { "Key High-Pass", staple::Icon::lowCut };
     staple::IconButton keyLowPass { "Key Low-Pass", staple::Icon::highCut };
     staple::IconButton keyListen { "Key Listen", staple::Icon::headphones };
@@ -205,6 +209,8 @@ private:
     LabelledKnob *highPassKnob = nullptr, *lowPassKnob = nullptr;
     LabelledKnob *ratioKnob = nullptr, *kneeKnob = nullptr, *hysteresisKnob = nullptr, *lookaheadKnob = nullptr;
     juce::String state { "Open" };
+    // The advanced row as last laid out, to tell when a restored session opens or closes it.
+    bool expandedShown = false;
 };
 
 } // namespace gate1

@@ -1,0 +1,61 @@
+// The editor at its default size with the advanced row closed and open, drum-like hits playing so the graph and meters
+// are alive: renders for checking the layout by eye. Hidden: run with GATE1_SCREENS set to a folder and the [.screens]
+// tag (plugkit's scripts/check.sh screens <folder>).
+
+#include "PluginEditor.h"
+#include "TemporaryProcessor.h"
+#include "plugkit/test/EditorHarness.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <numbers>
+
+using Editor = harness::OpenEditor<host::TemporaryProcessor>;
+
+namespace
+{
+
+// As BodyTest's playHits: a 1 kHz hit every 0.4 s dying away over a quiet noise floor, each 20 ms block letting the
+// editor's timers run.
+void playHits (Editor& host, double seconds)
+{
+    host.processor.prepareToPlay (48000.0, 960);
+    juce::AudioBuffer<float> buffer (host.processor.getTotalNumInputChannels(), 960);
+    juce::MidiBuffer midi;
+    juce::Random noise (1);
+    for (int block = 0, n = 0; block < static_cast<int> (seconds * 50); ++block)
+    {
+        buffer.clear();
+        for (int i = 0; i < 960; ++i, ++n)
+        {
+            const double sinceHit = std::fmod (n / 48000.0, 0.4);
+            const double tone = 0.5 * std::exp (-sinceHit / 0.06) * std::sin (2.0 * std::numbers::pi * 1000.0 * n / 48000.0);
+            const double floor = 0.0005 * (noise.nextDouble() * 2.0 - 1.0);
+            for (int ch = 0; ch < 2; ++ch)
+                buffer.setSample (ch, i, static_cast<float> (tone + floor));
+        }
+        host.processor.processBlock (buffer, midi);
+        host.settle (20);
+    }
+}
+
+} // namespace
+
+TEST_CASE ("Snapshots: the editor with the advanced row closed and open, with hits playing", "[.screens]")
+{
+    Editor host;
+    auto& editor = dynamic_cast<gate1::PluginEditor&> (*host.editor);
+    editor.body().setExpanded (false);
+    host.settle();
+    playHits (host, 3.0);
+    host.settleAnimations();
+    harness::writeSnapshot (*host.editor, "after-closed", {}, 2.0f);
+
+    editor.body().setExpanded (true);
+    host.settle();
+    playHits (host, 1.2);
+    host.settleAnimations();
+    harness::writeSnapshot (*host.editor, "after-advanced-open", {}, 2.0f);
+    editor.body().setExpanded (false);
+}
