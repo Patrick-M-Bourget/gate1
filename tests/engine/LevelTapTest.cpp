@@ -97,9 +97,9 @@ TEST_CASE ("A closed Gate's record holds its Gain Reduction and the Output Level
     REQUIRE_THAT (last.outputDb, WithinAbs (-100.0, 0.1));
 }
 
-TEST_CASE ("Silence reads the level floor, and Global Bypass no Gain Reduction", "[levels]")
+TEST_CASE ("Silence reads the level floor", "[levels]")
 {
-    auto engineHeld = prepared ({ .globalBypass = true });
+    auto engineHeld = prepared ({});
     auto& engine = *engineHeld;
     Channels silence (2, std::vector<float> (4800, 0.0f));
     play (engine, silence, 480);
@@ -109,8 +109,23 @@ TEST_CASE ("Silence reads the level floor, and Global Bypass no Gain Reduction",
     {
         REQUIRE (record.inputDb == plugkit::levelFloorDb);
         REQUIRE (record.outputDb == plugkit::levelFloorDb);
-        REQUIRE (record.gainReductionDb == 0.0);
     }
+}
+
+TEST_CASE ("Under Global Bypass the Gain Reduction the Gate would apply still shows, while the input plays", "[levels]")
+{
+    // As the closed Gate above, under Global Bypass: its Gain Reduction still reaches Gate Range, while the output reads
+    // as the input does.
+    auto engineHeld = prepared ({ .thresholdDb = -20.0, .rangeDb = 60.0, .releaseMs = 5.0, .globalBypass = true });
+    auto& engine = *engineHeld;
+    auto audio = sine (2, 48000, 0.01); // -40 dB, under Gate Threshold
+    play (engine, audio, 480);
+    const auto records = readAll (engine);
+    REQUIRE (! records.empty());
+    const auto& last = records.back();
+    CHECK_THAT (last.gainReductionDb, WithinAbs (60.0, 0.01));
+    CHECK_THAT (last.inputDb, WithinAbs (-40.0, 0.1));
+    CHECK_THAT (last.outputDb, WithinAbs (last.inputDb, 0.1));
 }
 
 TEST_CASE ("skipLevels drops what the history holds", "[levels]")

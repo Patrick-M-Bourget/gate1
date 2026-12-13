@@ -25,6 +25,11 @@ void Engine::prepare (double sampleRate, int, int numChannels)
     numChannels = std::clamp (numChannels, 1, maxChannels);
     gate.prepare (sampleRate, numChannels, plugkit::dynamics::GateSettings {}.levelHoldMs, lookaheadBudgetMs);
     keyDelay.prepare (numChannels, gate1::latencySamples (true, sampleRate));
+    dryDelay.prepare (numChannels, gate1::latencySamples (true, sampleRate));
+    dry.assign (static_cast<std::size_t> (numChannels), std::vector<float> (static_cast<std::size_t> (plugkit::runSamples)));
+    dryPointers.assign (static_cast<std::size_t> (numChannels), nullptr);
+    for (std::size_t ch = 0; ch < dry.size(); ++ch)
+        dryPointers[ch] = dry[ch].data();
     heard.assign (static_cast<std::size_t> (numChannels), std::vector<float> (static_cast<std::size_t> (plugkit::runSamples)));
     heardPointers.assign (static_cast<std::size_t> (numChannels), nullptr);
     for (std::size_t ch = 0; ch < heard.size(); ++ch)
@@ -32,6 +37,7 @@ void Engine::prepare (double sampleRate, int, int numChannels)
     // Glides of plugkit's time constant, each settled once within a millionth.
     listenShare.configure (plugkit::glideTimeConstantSeconds * sampleRate, 1.0e-6);
     gain.configure (plugkit::glideTimeConstantSeconds * sampleRate, 1.0e-6);
+    bypassShare.configure (plugkit::glideTimeConstantSeconds * sampleRate, 1.0e-6);
     runPosition = 0;
     inputPeak = outputPeak = 0.0f;
     smallestGain = 1.0;
@@ -49,9 +55,9 @@ void Engine::setSettings (const Settings& settings)
 
 plugkit::dynamics::GateSettings Engine::gateSettings() const
 {
-    // Global Bypass switches the Gate off, which fades its Gain Reduction out and leaves the audio as it is, delayed
-    // still while Gate Lookahead is on, so the reported latency holds.
-    return { .on = ! current.globalBypass,
+    // The Gate keeps working under Global Bypass (plugkit's ADR 0003): what the output plays crossfades to the input,
+    // and the Gain Reduction it would apply stays on the meters.
+    return { .on = true,
              .mode = current.gateMode,
              .thresholdDb = current.thresholdDb,
              .rangeDb = current.rangeDb,
@@ -81,7 +87,8 @@ void Engine::apply (bool snap)
 {
     const auto eq = keyFilters();
     gate.setSettings (gateSettings(), current.detectionSource, eq, snap);
-    plugkit::dynamics::glideTo (listenShare, current.keyListen && ! current.globalBypass ? 1.0 : 0.0, snap);
+    plugkit::dynamics::glideTo (listenShare, current.keyListen ? 1.0 : 0.0, snap);
+    plugkit::dynamics::glideTo (bypassShare, current.globalBypass ? 1.0 : 0.0, snap);
     plugkit::dynamics::glideTo (gain, targetGain(), snap);
 }
 
@@ -105,7 +112,7 @@ float peakOf (const float* samples, int count)
 double levelDb (float peak) { return std::max (plugkit::gainToDecibels (static_cast<double> (peak)), plugkit::levelFloorDb); }
 } // namespace
 
-double Engine::targetGain() const { return current.globalBypass ? 1.0 : plugkit::decibelsToGain (current.outputGainDb); }
+double Engine::targetGain() const { return plugkit::decibelsToGain (current.outputGainDb); }
 
 void Engine::process (AudioBlock main, const ConstAudioBlock* sidechain)
 {
@@ -141,6 +148,12 @@ void Engine::processPiece (AudioBlock main, const ConstAudioBlock* sidechain)
     for (int ch = 0; ch < main.numChannels; ++ch)
         inputPeak = std::max (inputPeak, peakOf (main.channels[ch], main.numSamples));
 
+    // The input as it came in, delayed by the latency into time with the Gate's output, for Global Bypass to play.
+    const AudioBlock dryPiece { dryPointers.data(), main.numChannels, main.numSamples };
+    for (int ch = 0; ch < main.numChannels; ++ch)
+        std::copy (main.channels[ch], main.channels[ch] + main.numSamples, dryPiece.channels[ch]);
+    dryDelay.process ({ dryPiece.channels, dryPiece.numChannels, dryPiece.numSamples }, dryPiece, gate.latencySamples());
+
     gate.process (main, sidechain, [this] (double g) { smallestGain = std::min (smallestGain, g); });
 
     // The key, as the Gate heard it, from the input before it changed it: each main channel plays the detection channel
@@ -166,6 +179,9 @@ void Engine::processPiece (AudioBlock main, const ConstAudioBlock* sidechain)
         for (int ch = 0; ch < main.numChannels; ++ch)
             main.channels[ch][i] *= g;
     }
+
+    // Global Bypass fades the output to the input; settled, the input plays bit for bit, a latency late.
+    plugkit::crossfade (bypassShare, main, { dryPiece.channels, dryPiece.numChannels, dryPiece.numSamples });
 
     for (int ch = 0; ch < main.numChannels; ++ch)
     {

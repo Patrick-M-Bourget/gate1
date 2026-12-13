@@ -2,8 +2,9 @@
 
 // gate1's DSP Engine: plain C++, with no JUCE (tests/engine/NoJuce.cmake checks it). The audio goes through plugkit's
 // Gate (plugkit/Gate.h), then Key Listen, then Output Gain, gliding to each new level (plugkit's Smoother), with Global
-// Bypass over all three. The Plugin Shell (plugin/) owns one, and feeds it its Settings, its audio and its Sidechain on
-// the audio thread.
+// Bypass over all three: it crossfades the output to the input, delayed into time, while the Gate keeps working
+// underneath, so the meters still show what it would do (plugkit's ADR 0003). The Plugin Shell (plugin/) owns one, and
+// feeds it its Settings, its audio and its Sidechain on the audio thread.
 //
 // Key Listen plays the Gate's own detection signal (plugkit's GateStage::detectionSignal()), the key after the key
 // filters exactly as the Gate heard it. With Gate Lookahead on, it is delayed by the latency less how far the Gate
@@ -81,7 +82,7 @@ private:
     void apply (bool snap);
     // A piece of at most a run, from the run grid's runPosition.
     void processPiece (AudioBlock main, const ConstAudioBlock* sidechain);
-    // The gain the current settings ask for: Output Gain's, or unity under Global Bypass.
+    // The gain Output Gain asks for. Global Bypass leaves it as it is underneath and crossfades past it.
     double targetGain() const;
 
     Settings current;
@@ -89,6 +90,10 @@ private:
     plugkit::DelayLine keyDelay;           // delays the Gate's detection signal into time with the audio, for Key Listen
     plugkit::Smoother listenShare;         // 0 plays the audio, 1 the key
     plugkit::Smoother gain;
+    plugkit::Smoother bypassShare;         // 0 plays the processed audio, 1 the input (Global Bypass)
+    plugkit::DelayLine dryDelay;           // delays the input into time with the Gate's output, for Global Bypass
+    std::vector<std::vector<float>> dry;   // per main channel, a run of the delayed input
+    std::vector<float*> dryPointers;
     std::vector<std::vector<float>> heard; // per main channel, a run of the key as Key Listen plays it
     std::vector<float*> heardPointers;
     int runPosition = 0;

@@ -89,8 +89,8 @@ struct Settings
     bool keyListen = false;
     // The level the output is moved by, in dB (parameterRanges::outputGain).
     double outputGainDb = 0.0;
-    // Global Bypass, or the host's bypass: the input plays as it is, the Gate and Key Listen fading out and Output Gain
-    // gliding back to 0 dB. With Gate Lookahead on it keeps its latency, so the bypassed audio stays in time.
+    // Global Bypass, or the host's bypass: the output crossfades to the input as it is, while the Gate keeps working
+    // underneath for the meters. With Gate Lookahead on it keeps its latency, so the bypassed audio stays in time.
     bool globalBypass = false;
 
 #if defined(__GNUC__)
