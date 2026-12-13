@@ -261,6 +261,16 @@ TEST_CASE ("The footer's Advanced opens the advanced row above the main row, and
     CHECK_FALSE (bodyOf (host).isExpanded());
     CHECK_FALSE (advancedOf (host).isOpen());
     CHECK_FALSE (bodyOf (host).knob (ids::kneeId).isShowing());
+
+    // Opened or closed by the body, the footer's Advanced shows it at once, with no tick in between.
+    bodyOf (host).setExpanded (true);
+    CHECK (advancedOf (host).isOpen());
+    bodyOf (host).setExpanded (false);
+    CHECK_FALSE (advancedOf (host).isOpen());
+    // A restored session opens it: the body follows on its tick, and the toggle with it.
+    host.processor.setExpandedView (true);
+    host.settleUntil ([&] { return bodyOf (host).knob (ids::kneeId).isShowing(); });
+    CHECK (advancedOf (host).isOpen());
 }
 
 TEST_CASE ("The slab has no side column: closed it floats centred around the main row alone, open it runs the body's width")
