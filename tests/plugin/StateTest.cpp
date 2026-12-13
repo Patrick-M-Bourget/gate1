@@ -46,6 +46,7 @@ TEST_CASE ("A saved session restores every parameter in a new instance")
         { ids::lookaheadOnId, 1.0f },      { ids::lookaheadId, 4.5f },       { ids::detectionSourceId, 1.0f },
         { ids::keyHighPassOnId, 1.0f },    { ids::keyHighPassId, 180.0f },   { ids::keyLowPassOnId, 1.0f },
         { ids::keyLowPassId, 6000.0f },    { ids::keyFilterSlopeId, 2.0f },  { ids::outputGainId, -7.5f },
+        { ids::outputPanId, -40.0f },     { ids::panModeId, 1.0f },        { ids::phaseInvertId, 1.0f },     { ids::autoGainId, 1.0f },
         { ids::globalBypassId, 1.0f },
     };
     host::TemporaryProcessor saved;
@@ -133,7 +134,7 @@ TEST_CASE ("A state of another plugin's type changes nothing")
     juce::MemoryBlock other;
     juce::AudioProcessor::copyXmlToBinary (juce::XmlElement ("not_gate1"), other);
     processor.setStateInformation (other.getData(), static_cast<int> (other.getSize()));
-    CHECK (value (processor, gate1::parameters::outputGainId) == 3.0f);
+    CHECK_THAT (value (processor, gate1::parameters::outputGainId), Catch::Matchers::WithinAbs (3.0f, 1.0e-4f));
 }
 
 TEST_CASE ("Every Factory Preset is bundled, and Default loads with Output Gain at 0 dB")

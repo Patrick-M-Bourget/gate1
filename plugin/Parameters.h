@@ -6,6 +6,8 @@
 #include "Sources.h"
 #include "gate1/Settings.h"
 
+#include "plugkit/ui/OutputParameters.h"
+
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <atomic>
@@ -37,7 +39,13 @@ inline constexpr const char* keyHighPassId = "key_high_pass";
 inline constexpr const char* keyLowPassOnId = "key_low_pass_on";
 inline constexpr const char* keyLowPassId = "key_low_pass";
 inline constexpr const char* keyFilterSlopeId = "key_filter_slope";
+// The Output section's, plugkit's and eq1's (plugkit/ui/OutputParameters.h): Auto Gain, Output Gain, Output Pan, Pan
+// Mode and Phase Invert. Output Gain keeps the ID it shipped with, now -inf to +36 dB.
+inline constexpr const char* autoGainId = "auto_gain";
 inline constexpr const char* outputGainId = "output_gain";
+inline constexpr const char* outputPanId = "output_pan";
+inline constexpr const char* panModeId = "pan_mode";
+inline constexpr const char* phaseInvertId = "phase_invert";
 // plugkit's: in no Preset or A/B side, and toggled by Cmd-B (plugkit/ui/PresetSettings.h).
 inline constexpr const char* globalBypassId = "global_bypass";
 
@@ -73,7 +81,7 @@ private:
     std::atomic<float>* keyLowPassOn;
     std::atomic<float>* keyLowPass;
     std::atomic<float>* keyFilterSlope;
-    std::atomic<float>* outputGain;
+    plugkit::ui::OutputParameterReader output;
     std::atomic<float>* globalBypass;
 };
 

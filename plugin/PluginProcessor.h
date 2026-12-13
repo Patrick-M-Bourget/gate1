@@ -101,6 +101,8 @@ public:
     int readLevels (LevelRecord* destination, int maxRecords) override { return engine.readLevels (destination, maxRecords); }
     void skipLevels() override { engine.skipLevels(); }
     int levelHistoryCapacity() const override { return engine.levelHistoryCapacity(); }
+    // Auto Gain's correction now, in dB (Engine::autoGainDb). Any thread.
+    double autoGainDb() const { return engine.autoGainDb(); }
 
     // Whether the editor shows its advanced row (the footer's Advanced). Held here so it stays while the editor closes and
     // opens again, and saved with the session as the view is: in no Preset or A/B side, and no undo step. A restored

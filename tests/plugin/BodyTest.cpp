@@ -9,6 +9,7 @@
 #include "PluginEditor.h"
 #include "TemporaryProcessor.h"
 #include "plugkit/test/EditorHarness.h"
+#include "plugkit/ui/staple/Help.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -273,7 +274,7 @@ TEST_CASE ("The footer's Advanced opens the advanced row above the main row, and
     CHECK (advancedOf (host).isOpen());
 }
 
-TEST_CASE ("The slab has no side column: closed it floats centred around the main row alone, open it runs the body's width")
+TEST_CASE ("The slab has no side column: closed it floats centred around the main row alone, open only as much wider as the advanced row needs")
 {
     Editor host;
     auto& body = bodyOf (host);
@@ -284,12 +285,14 @@ TEST_CASE ("The slab has no side column: closed it floats centred around the mai
     CHECK (std::abs (slab.getBounds().getCentreX() - body.getLocalBounds().getCentreX()) <= 1);
     CHECK (heroes.getX() - slab.getX() == staple::ControlSlab::paddingSide);
     CHECK (slab.getRight() - heroes.getRight() == staple::ControlSlab::paddingSide);
-    // Open: the body's width, the main row still centred and where it was.
+    // Open: still floating centred, never the window's width (eq1's floating shape, plugkit's standard), the main row
+    // still centred and where it was.
     click (advancedOf (host));
     host.settle();
     REQUIRE (body.isExpanded());
-    CHECK (slab.getX() == 0);
-    CHECK (slab.getWidth() == body.getWidth());
+    CHECK (std::abs (slab.getBounds().getCentreX() - body.getLocalBounds().getCentreX()) <= 1);
+    CHECK (slab.getX() > 0);
+    CHECK (slab.getWidth() < body.getWidth());
     CHECK (body.thresholdControl().getBounds().getUnion (body.characterControl().getBounds()) == heroes);
     // The advanced row's groups spread evenly: as much space before Timing as after Detection, within rounding.
     const auto first = body.advancedKnob (ids::attackTrimId).getBounds();
@@ -298,6 +301,8 @@ TEST_CASE ("The slab has no side column: closed it floats centred around the mai
     const int after = slab.getRight() - staple::ControlSlab::paddingSide - last.getRight();
     CHECK (before >= 0);
     CHECK (std::abs (before - after) <= 2);
+    // Only as wide as the advanced row: no spare width beside it.
+    CHECK (before <= 2);
     // The advanced row's knobs keep plugkit's column width.
     CHECK (first.getWidth() == staple::tokens::layout::controlColumn);
 }
@@ -365,7 +370,7 @@ TEST_CASE ("The Key Filter Slope switch picks 12, 24 or 48 dB/oct for both key f
     auto& slope = body.keyFilterSlopeSwitch();
     CHECK (slope.chosen() == 0);
     CHECK (slope.segment (2).getTitle() == "48");
-    CHECK (slope.segment (1).getTooltip() == "Key filter slope: 24 dB/oct");
+    CHECK (staple::helpAt (&slope.segment (1), &body).text == "How steep the key filters cut.");
     const int steps = host.processor.session().editHistory().undoSteps();
     click (slope.segment (2));
     host.settleUntil ([&] { return host.processor.heldSettings().keyFilterSlope > 40.0; });
@@ -433,21 +438,27 @@ TEST_CASE ("Dragging the Threshold line moves Gate Threshold, one undo step, and
     CHECK_THAT (host.value (ids::thresholdId), WithinAbs (-40.0, 1e-3));
 }
 
-TEST_CASE ("The graph's corner reads what the Gate is doing")
+TEST_CASE ("Every control says what it does in the help strip, and its buttons pop up no tooltip of their own")
 {
+    // plugkit's one label system, eq1's: names under the controls, values in the Knob Readout, what each does in the
+    // help strip under the footer (staple::setHelp). No State Light in the graph's corner (Pat, 2026-12-13).
     Editor host;
     auto& body = bodyOf (host);
-    CHECK (body.stateText() == "Open");
-    closeFast (host);
-    play (host, 0.001, 0.5); // -60 dB, under Gate Threshold
-    host.settleUntil ([&] { return body.stateText() == "Closed"; });
-    CHECK (body.stateText() == "Closed");
-    host.set (ids::gateModeId, 1.0f);
-    host.settleUntil ([&] { return body.stateText() == "Ducking"; });
-    CHECK (body.stateText() == "Ducking");
-    host.set (ids::globalBypassId, 1.0f);
-    host.settleUntil ([&] { return body.stateText() == "Bypassed"; });
-    CHECK (body.stateText() == "Bypassed");
+    body.setExpanded (true);
+    host.settle();
+    const auto helpOf = [&body] (juce::Component& c) { return staple::helpAt (&c, &body); };
+    CHECK (helpOf (body.thresholdControl().knob()).text == "The gate opens when the sound gets louder than this.");
+    CHECK (helpOf (body.depthControl().knob()).text == "How far the gaps between hits drop. Full depth is silence.");
+    CHECK (helpOf (body.characterControl().knob()).text.startsWith ("How fast it opens and closes"));
+    CHECK (helpOf (body.knob (ids::attackTrimId)).text == "Nudges the attack faster or slower from where Character sets it.");
+    CHECK (helpOf (body.knob (ids::hysteresisId)).text == "It closes this far under the threshold, so it doesn't chatter.");
+    CHECK (helpOf (body.knob (ids::lookaheadId)).text.endsWith ("Adds latency."));
+    CHECK (helpOf (body.keyListenButton()).text == "Hear what the gate is listening to.");
+    CHECK (helpOf (body.gateModeSwitch()).text.startsWith ("Gate cuts the gaps."));
+    CHECK (helpOf (body.detectionSourceSwitch()).text == "Listen to this track, or to a sidechain from your DAW.");
+    CHECK (helpOf (body.keyFilterSlopeSwitch()).text == "How steep the key filters cut.");
+    for (auto* button : { &body.keyHighPassButton(), &body.keyLowPassButton(), &body.keyListenButton(), &body.lookaheadButton() })
+        CHECK (button->getTooltip().isEmpty());
 }
 
 TEST_CASE ("The slab lets clicks through to its controls, and sits inside the body")
@@ -596,7 +607,7 @@ TEST_CASE ("Character moves Gate Attack, Gate Hold and Gate Release together alo
     CHECK (body.characterControl().valueText() == "Tight");
     CHECK_THAT (character.getValue(), WithinAbs (0.0, 1.0e-6));
     CHECK_THAT (host.processor.heldSettings().holdMs, WithinAbs (gate1::timingAt (gate1::Source::drums, 0.0).holdMs * 4.0, 1.0e-6));
-    CHECK (body.characterControl().hintText() == "How fast it opens and closes");
+    CHECK (body.characterControl().hintText().startsWith ("How fast it opens and closes"));
 
     // A host moving Gate Character moves the knob.
     host.set (ids::characterId, 0.72f);

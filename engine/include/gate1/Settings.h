@@ -5,6 +5,7 @@
 
 #include "plugkit/Detection.h"
 #include "plugkit/Gate.h"
+#include "plugkit/OutputStage.h"
 
 #include <array>
 #include <cmath>
@@ -46,8 +47,6 @@ inline constexpr ParameterRange keyHighPass { 20.0, 4000.0 };
 inline constexpr ParameterRange keyLowPass { 250.0, 20000.0 };
 // The key filters' slopes, in dB/oct, as Key Filter Slope offers them: both filters take the one picked.
 inline constexpr std::array<double, 3> keyFilterSlopes { 12.0, 24.0, 48.0 };
-// Output Gain, in dB.
-inline constexpr ParameterRange outputGain { -24.0, 24.0 };
 } // namespace parameterRanges
 
 // The Lookahead budget, in ms: the most Gate Lookahead can be, and the delay on the audio while Gate Lookahead is on.
@@ -87,8 +86,12 @@ struct Settings
     double keyFilterSlope = 12.0;
     // Key Listen: plays what the Gate hears in place of the output. Held by the editor, never saved.
     bool keyListen = false;
-    // The level the output is moved by, in dB (parameterRanges::outputGain).
-    double outputGainDb = 0.0;
+    // The Output section, plugkit's and eq1's: Output Gain (-infinity to +36 dB), Output Pan, Pan Mode and Phase
+    // Invert, last of all (plugkit's OutputStage).
+    plugkit::OutputSettings output;
+    // Auto Gain: the output brought back to the input's loudness, as plugkit's MeasuredAutoGain measures it, with
+    // Output Gain a trim on top. Off by default.
+    bool autoGain = false;
     // Global Bypass, or the host's bypass: the output crossfades to the input as it is, while the Gate keeps working
     // underneath for the meters. With Gate Lookahead on it keeps its latency, so the bypassed audio stays in time.
     bool globalBypass = false;

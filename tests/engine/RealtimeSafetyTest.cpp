@@ -38,7 +38,8 @@ TEST_CASE ("Engine does not allocate while processing or taking new settings")
                               .keyLowPassOn = block % 5 == 0,
                               .keyLowPassHz = 20000.0 - 300.0 * block,
                               .keyListen = block % 9 == 3,
-                              .outputGainDb = 3.0 * (block % 17) - 24.0,
+                              .output = { .gainDb = 3.0 * (block % 17) - 24.0, .pan = (block % 3) - 1.0, .phaseInvert = block % 7 == 1 },
+                              .autoGain = block % 4 == 1,
                               .globalBypass = block % 5 == 4 });
         const plugkit::ConstAudioBlock sidechain { keyChannels, 1, samples };
         engine.process ({ channels, 2, samples }, block % 4 == 3 ? nullptr : &sidechain);
