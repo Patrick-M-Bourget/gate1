@@ -166,8 +166,6 @@ public:
     // knob column, the gap between its groups, its gap above the main row and its caption line. A switch beside a
     // knob in the advanced row is gate1's own, as plugkit has no token for it.
     static constexpr int buttonSize = 24;
-    // How far the graph runs down behind the slab's bell, into its own fading lower edge.
-    static constexpr int graphUnderBell = 34;
     // How far above the graph's bottom the Depth floor stops, so it stays clear of that edge and the slab.
     static constexpr float depthFloorFromBottom = 44.0f;
 

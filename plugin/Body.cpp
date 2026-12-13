@@ -566,15 +566,14 @@ void Body::resized()
     const int advancedWidth = timingWidth + keyWidth + detectionWidth + 2 * groupGap;
     // eq1's floating shape (plugkit's standard): the slab floats centred around the main row, never the window's width;
     // open, it grows up over the graph and only as much wider as the advanced row needs.
-    const int slabWidth = 2 * ControlSlab::paddingSide + (expanded ? std::max (mainWidth, advancedWidth) : mainWidth);
+    const int contentWidth = expanded ? std::max (mainWidth, advancedWidth) : mainWidth;
     const int advancedHeight = expanded ? layout::captionHeight + smallRow + layout::advancedGap : 0;
-    const int slabHeight = ControlSlab::bell + ControlSlab::paddingTop + advancedHeight + heroRow + ControlSlab::paddingBottom;
-    const auto slabBounds = area.withSizeKeepingCentre (std::min (slabWidth, area.getWidth()), slabHeight).withBottomY (area.getBottom());
+    const auto slabBounds = ControlSlab::floatingBounds (area, contentWidth, advancedHeight + heroRow);
     slab.setBounds (slabBounds);
 
     // The graph and its meters above, running down behind the bell into the graph's fading lower edge.
-    auto top = area.withBottom (slabBounds.getY() + ControlSlab::bell + graphUnderBell);
-    auto meters = top.removeFromRight (2 * layout::meterWidth + gap).withTrimmedBottom (graphUnderBell + ControlSlab::bell);
+    auto top = area.withBottom (ControlSlab::displayBottom (slabBounds));
+    auto meters = top.removeFromRight (2 * layout::meterWidth + gap).withTrimmedBottom (ControlSlab::underBell + ControlSlab::bell);
     const auto placeMeter = [&meters] (juce::Component& meter, juce::Component& label) {
         auto columnArea = meters.removeFromLeft (layout::meterWidth);
         label.setBounds (columnArea.removeFromBottom (plugkit::ui::MeterLabel::lineHeight));
@@ -598,9 +597,7 @@ void Body::resized()
     // The Depth floor stays clear of the graph's faded lower edge and the slab's bell.
     depth.keepFloorAbove (depthFloorFromBottom);
 
-    auto content = slabBounds.withTrimmedTop (ControlSlab::bell + ControlSlab::paddingTop)
-                       .withTrimmedBottom (ControlSlab::paddingBottom)
-                       .reduced (ControlSlab::paddingSide, 0);
+    auto content = ControlSlab::contentArea (slabBounds);
     std::vector<juce::Rectangle<int>> dividers;
     const auto toSlab = [&slabBounds] (juce::Rectangle<int> r) { return r - slabBounds.getPosition(); };
     groups.clear();
