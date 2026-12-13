@@ -66,6 +66,9 @@ if(GATE1_BUILD_PLUGIN)
         $<$<CXX_COMPILER_ID:AppleClang,Clang>:-Wno-float-equal>)
     catch_discover_tests(gate1_plugin_tests)
 
+    # Every parameter's text reads back through the CLAP, as a host converts it (Ratio's "∞" included).
+    plugkit_add_clap_text_test(gate1)
+
     # Hosts the built plugin through its VST3 or AU wrapper (the check harness's validate stage, which runs it by
     # this name).
     juce_add_console_app(gate1_sidechain_routing_check PRODUCT_NAME "gate1_sidechain_routing_check")
