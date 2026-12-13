@@ -29,4 +29,3 @@ The first build fetches JUCE and plugkit into `.deps/`. From then on the git hoo
 ## Before the first release
 
 - Check the plugin and manufacturer codes, the bundle ID and the Preset extension: hosts and saved sessions keep them, so they are permanent once released.
-- Add the plugin's own parameters to `plugin/Parameters.*` and its `Settings`, its DSP to the Engine, and its controls to the editor's body.
