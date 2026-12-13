@@ -2,7 +2,7 @@
 // guitar and bass noise gating): each loads and sets every host parameter it
 // names to the value it holds, and every other one to its default, so loading one never leaves a setting behind.
 // Each sets the Gate Source its category names (Mix – Duck Under Voice: Vocals, the voice it ducks under), so the
-// footer's Source chip reads it.
+// footer's Source selector reads it.
 
 #include "Parameters.h"
 #include "Sources.h"

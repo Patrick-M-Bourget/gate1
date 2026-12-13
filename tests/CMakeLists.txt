@@ -42,6 +42,7 @@ if(GATE1_BUILD_PLUGIN)
     add_executable(gate1_plugin_tests
         plugin/BodyTest.cpp
         plugin/FactoryPresetsTest.cpp
+        plugin/ScreensTest.cpp
         plugin/EditorTest.cpp
         plugin/ParametersTest.cpp
         plugin/SidechainTest.cpp

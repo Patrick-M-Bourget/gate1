@@ -14,6 +14,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 using Catch::Matchers::WithinAbs;
@@ -25,6 +26,8 @@ namespace
 {
 
 gate1::Body& bodyOf (Editor& host) { return dynamic_cast<gate1::PluginEditor&> (*host.editor).body(); }
+// The footer's Advanced, which opens and closes the body's advanced row.
+plugkit::ui::FooterAdvanced& advancedOf (Editor& host) { return dynamic_cast<gate1::PluginEditor&> (*host.editor).footer().advanced(); }
 
 // Plays seconds of a stereo 1 kHz sine of amplitude through the processor, with its Sidechain silent.
 void play (Editor& host, double amplitude, double seconds)
@@ -97,15 +100,15 @@ TEST_CASE ("Up front: Threshold, Depth and Character on the slab, Gate Mode and 
         knob.setValue (knob.getMinimum(), juce::sendNotificationSync);
         CHECK_THAT (host.parameter (id).getValue(), WithinAbs (0.0, 1.0e-9));
     }
-    for (const auto* title : { "Gate Character", "Gate Mode", "Show advanced", "Level and Gain Reduction Graph", "Gate Gain Reduction" })
+    for (const auto* title : { "Gate Character", "Gate Mode", "Advanced controls", "Level and Gain Reduction Graph", "Gate Gain Reduction" })
     {
         CAPTURE (title);
         host.showing<juce::Component> (title);
     }
     host.settle();
-    CHECK (body.thresholdControl().valueText() == juce::String::fromUTF8 ("\xe2\x88\x92") + "80 dB");
+    CHECK (body.thresholdControl().valueText() == juce::String::fromUTF8 ("\xe2\x88\x92") + "80.0 dB");
     CHECK (body.characterControl().valueText() == "Balanced");
-    // Nothing else is in view until Show advanced opens the row.
+    // Nothing else is in view until the footer's Advanced opens the row.
     CHECK_FALSE (body.detectionSourceSwitch().isShowing());
     for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::kneeId, ids::keyHighPassId })
     {
@@ -146,6 +149,24 @@ TEST_CASE ("In the advanced row, every other control moves its own host paramete
     CHECK (body.advancedKnob (ids::keyHighPassId).valueText() == "20 Hz");
 }
 
+TEST_CASE ("The main row reads Threshold and Depth to one decimal, as the Threshold Line's pill does, through ValueText")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    host.settle();
+    const auto minus = juce::String::fromUTF8 ("\xe2\x88\x92");
+    CHECK (body.thresholdControl().valueText() == minus + "40.0 dB");
+    CHECK (body.depthControl().valueText() == minus + "40.0 dB");
+    CHECK (gate1::readoutText (ids::kneeId, 6.0) == "6.0 dB");
+    CHECK (gate1::readoutText (ids::keyLowPassId, 7000.0) == "7.00 kHz");
+    CHECK (gate1::readoutText (ids::keyHighPassId, 150.0) == "150 Hz");
+    CHECK (gate1::readoutText (ids::lookaheadId, 2.5) == "2.5 ms");
+    CHECK (gate1::readoutText (ids::ratioId, 4.0) == "4:1");
+    CHECK (gate1::readoutText (ids::ratioId, std::numeric_limits<double>::infinity()) == juce::String::fromUTF8 ("\xe2\x88\x9e") + ":1");
+    CHECK (gate1::timeText (0.05) == "0.05 ms");
+    CHECK (gate1::timeText (1200.0) == "1.20 s");
+}
+
 TEST_CASE ("The Key filters' buttons switch them on and off")
 {
     Editor host;
@@ -177,7 +198,7 @@ TEST_CASE ("Duck dims Gate Ratio and Gate Knee, which do nothing in it")
     CHECK (body.knob (ids::kneeId).isEnabled());
 }
 
-TEST_CASE ("Show advanced opens the advanced row above the main row, and it stays as the editor reopens")
+TEST_CASE ("The footer's Advanced opens the advanced row above the main row, and it stays as the editor reopens")
 {
     Editor host;
     auto& body = bodyOf (host);
@@ -188,11 +209,16 @@ TEST_CASE ("Show advanced opens the advanced row above the main row, and it stay
     CHECK_FALSE (body.detectionSourceSwitch().isShowing());
     const auto mainRowTop = body.getLocalArea (&body.knob (ids::thresholdId), body.knob (ids::thresholdId).getLocalBounds()).getY();
     const auto slabTop = body.controlSlab().getY();
+    auto& advanced = advancedOf (host);
+    CHECK_FALSE (advanced.isOpen());
+    const auto advancedBounds = advanced.getBounds();
 
-    click (body.expandButton());
+    click (advanced);
     host.settle();
     CHECK (body.isExpanded());
-    CHECK (body.expandButton().getButtonText() == "Hide advanced");
+    CHECK (advanced.isOpen());
+    // It stays put while the row opens.
+    CHECK (advanced.getBounds() == advancedBounds);
     CHECK (body.detectionSourceSwitch().isShowing());
     CHECK (body.controlSlab().getBounds().contains (body.detectionSourceSwitch().getBounds()));
     // Key Filter Slope sits under Detection Source, in the Key filter group, on the slab.
@@ -227,6 +253,43 @@ TEST_CASE ("Show advanced opens the advanced row above the main row, and it stay
     host.editor->setVisible (true);
     CHECK (bodyOf (host).isExpanded());
     CHECK (bodyOf (host).knob (ids::kneeId).isShowing());
+    CHECK (advancedOf (host).isOpen());
+
+    // A second click closes it again.
+    click (advancedOf (host));
+    host.settle();
+    CHECK_FALSE (bodyOf (host).isExpanded());
+    CHECK_FALSE (advancedOf (host).isOpen());
+    CHECK_FALSE (bodyOf (host).knob (ids::kneeId).isShowing());
+}
+
+TEST_CASE ("The slab has no side column: closed it floats centred around the main row alone, open it runs the body's width")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    auto& slab = body.controlSlab();
+    const auto heroes = body.thresholdControl().getBounds().getUnion (body.characterControl().getBounds());
+    // Closed: centred under the graph, the main row centred on it with the slab's padding either side and nothing
+    // else beside it.
+    CHECK (std::abs (slab.getBounds().getCentreX() - body.getLocalBounds().getCentreX()) <= 1);
+    CHECK (heroes.getX() - slab.getX() == staple::ControlSlab::paddingSide);
+    CHECK (slab.getRight() - heroes.getRight() == staple::ControlSlab::paddingSide);
+    // Open: the body's width, the main row still centred and where it was.
+    click (advancedOf (host));
+    host.settle();
+    REQUIRE (body.isExpanded());
+    CHECK (slab.getX() == 0);
+    CHECK (slab.getWidth() == body.getWidth());
+    CHECK (body.thresholdControl().getBounds().getUnion (body.characterControl().getBounds()) == heroes);
+    // The advanced row's groups spread evenly: as much space before Timing as after Detection, within rounding.
+    const auto first = body.advancedKnob (ids::attackTrimId).getBounds();
+    const auto last = body.advancedKnob (ids::lookaheadId).getBounds();
+    const int before = first.getX() - (slab.getX() + staple::ControlSlab::paddingSide);
+    const int after = slab.getRight() - staple::ControlSlab::paddingSide - last.getRight();
+    CHECK (before >= 0);
+    CHECK (std::abs (before - after) <= 2);
+    // The advanced row's knobs keep plugkit's column width.
+    CHECK (first.getWidth() == staple::tokens::layout::controlColumn);
 }
 
 TEST_CASE ("The Key Listen button plays the key, and shows Key Listen as the processor holds it")
@@ -320,8 +383,8 @@ TEST_CASE ("A session restored while the editor is open opens or closes the adva
         other.getStateInformation (state);
     }
     host.processor.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
-    host.settleUntil ([&] { return body.isExpanded() && body.knob (ids::kneeId).isShowing(); });
-    CHECK (body.expandButton().getButtonText() == "Hide advanced");
+    host.settleUntil ([&] { return body.isExpanded() && body.knob (ids::kneeId).isShowing() && advancedOf (host).isOpen(); });
+    CHECK (advancedOf (host).isOpen());
     CHECK (body.knob (ids::kneeId).isShowing());
 }
 
@@ -387,7 +450,6 @@ TEST_CASE ("The slab lets clicks through to its controls, and sits inside the bo
     CHECK (body.getLocalBounds().contains (slab.getBounds()));
     for (auto* hero : { &body.thresholdControl(), &body.depthControl(), &body.characterControl() })
         CHECK (slab.getBounds().contains (hero->getBounds()));
-    CHECK (slab.getBounds().contains (body.expandButton().getBounds()));
     // Every control on the slab is inside it.
     for (const auto* id : { ids::thresholdId, ids::rangeId, ids::ratioId, ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId,
                             ids::keyHighPassId, ids::keyLowPassId })

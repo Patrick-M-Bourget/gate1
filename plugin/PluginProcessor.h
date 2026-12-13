@@ -102,7 +102,7 @@ public:
     void skipLevels() override { engine.skipLevels(); }
     int levelHistoryCapacity() const override { return engine.levelHistoryCapacity(); }
 
-    // Whether the editor shows its advanced row (Show advanced). Held here so it stays while the editor closes and
+    // Whether the editor shows its advanced row (the footer's Advanced). Held here so it stays while the editor closes and
     // opens again, and saved with the session as the view is: in no Preset or A/B side, and no undo step. A restored
     // session sets it, from any thread; the editor follows it on its tick.
     bool expandedView() const { return expanded.load(); }
