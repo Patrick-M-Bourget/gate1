@@ -391,7 +391,6 @@ Body::Body (PluginProcessor& p)
     highPassKnob = &addKnob (ids::keyHighPassId, "Low cut");
     lowPassKnob = &addKnob (ids::keyLowPassId, "High cut");
     ratioKnob = &addKnob (ids::ratioId, "Ratio");
-    kneeKnob = &addKnob (ids::kneeId, "Knee");
     lookaheadKnob = &addKnob (ids::lookaheadId, "Lookahead");
     highPassKnob->off = [this] { return ! processor.heldSettings().keyHighPassOn; };
     lowPassKnob->off = [this] { return ! processor.heldSettings().keyLowPassOn; };
@@ -401,7 +400,12 @@ Body::Body (PluginProcessor& p)
     highPassKnob->setHint ("Cuts lows from what the gate listens to. You still hear them.");
     lowPassKnob->setHint ("Cuts highs from what the gate listens to. You still hear them.");
     ratioKnob->setHint (juce::String::fromUTF8 ("How hard it turns the gaps down. \xe2\x88\x9e:1 is a hard gate. Does nothing in Duck."));
-    kneeKnob->setHint ("Softens the edge at the threshold.");
+    // Gate Knee on Gate Ratio's ring, filled from the sweep's start: one knob for how hard and how soft the gate's edge is.
+    knee = std::make_unique<staple::ParameterRing> (ratioKnob->knob(), parameter (ids::kneeId));
+    knee->textFromValueFunction = [] (double plain) { return readoutText (ids::kneeId, plain); };
+    knee->spokenValue = knee->textFromValueFunction;
+    staple::setHelp (*knee, "Knee, on Ratio's ring: softens the edge at the threshold.", "Knee");
+    ratioKnob->addAndMakeVisible (*knee);
     // Hysteresis on Threshold's ring, hanging below its pointer.
     hysteresis = std::make_unique<staple::RangeRing> (thresholdHero.knob(), parameter (ids::hysteresisId).getName (64));
     hysteresisAttachment = std::make_unique<juce::SliderParameterAttachment> (parameter (ids::hysteresisId), *hysteresis);
@@ -443,7 +447,7 @@ Body::Body (PluginProcessor& p)
                                 static_cast<juce::Component*> (&keyLowPass), static_cast<juce::Component*> (&lowPassKnob->knob()),
                                 static_cast<juce::Component*> (&keyListen), static_cast<juce::Component*> (&detectionSource),
                                 static_cast<juce::Component*> (&keyFilterSlope),
-                                static_cast<juce::Component*> (&ratioKnob->knob()), static_cast<juce::Component*> (&kneeKnob->knob()),
+                                static_cast<juce::Component*> (&ratioKnob->knob()), static_cast<juce::Component*> (knee.get()),
                                 static_cast<juce::Component*> (&lookaheadOn),
                                 static_cast<juce::Component*> (&lookaheadKnob->knob()) })
         c->setExplicitFocusOrder (++order);
@@ -529,14 +533,15 @@ void Body::tick (double)
     depthHero.setValueText (readoutText (ids::rangeId, settings.rangeDb));
     characterHero.setValueText (characterText (processor.heldCharacter()));
 
-    // Dim what does nothing now: Gate Ratio and Gate Knee in Duck, a filter or Lookahead switched off.
+    // Dim what does nothing now: Gate Ratio and Gate Knee (its ring) in Duck, a filter or Lookahead switched off.
     const auto dim = [] (LabelledKnob* k, bool live) {
         if (k->knob().isEnabled() != live)
             k->knob().setEnabled (live);
         k->repaint();
     };
     dim (ratioKnob, gating);
-    dim (kneeKnob, gating);
+    if (knee->isEnabled() != gating)
+        knee->setEnabled (gating);
     dim (highPassKnob, settings.keyHighPassOn);
     dim (lowPassKnob, settings.keyLowPassOn);
     dim (lookaheadKnob, settings.lookaheadOn);
@@ -578,7 +583,7 @@ void Body::resized()
     const int switchColumn = std::max (detectionSource.idealWidth(), keyFilterSlope.idealWidth());
     const int timingWidth = 3 * column;
     const int keyWidth = 2 * (buttonSize + column) + buttonSize + gap + switchColumn;
-    const int detectionWidth = 2 * column + buttonSize + column;
+    const int detectionWidth = column + buttonSize + column;
     const std::vector<int> groupWidths { timingWidth, keyWidth, detectionWidth };
     const int advancedWidth = timingWidth + keyWidth + detectionWidth + 2 * groupGap;
     // eq1's floating shape (plugkit's standard): the slab floats centred around the main row, never the window's width;
@@ -672,8 +677,9 @@ void Body::resized()
             keyFilterSlope.setBounds (centred (keyFilterSlope.idealWidth(), slopeTop));
         }
         group (2, "Detection");
-        for (auto* k : { ratioKnob, kneeKnob })
-            place (k);
+        place (ratioKnob);
+        // Knee's ring lies over Ratio's knob, inside Ratio's own component, so it shows and hides with it.
+        knee->setBounds (ratioKnob->knob().getBounds());
         placeButton (lookaheadOn);
         place (lookaheadKnob);
 
