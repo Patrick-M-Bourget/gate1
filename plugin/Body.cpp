@@ -323,6 +323,7 @@ Body::Body (PluginProcessor& p)
       history (*this, p),
       graph (history, &LevelRecord::inputDb, &LevelRecord::outputDb, &LevelRecord::gainReductionDb, p, p.globalBypassValue()),
       depth (parameter (ids::rangeId), parameter (ids::thresholdId)),
+      close (parameter (ids::hysteresisId), parameter (ids::thresholdId), "Hysteresis"),
       threshold (parameter (ids::thresholdId)),
       timing (p),
       reduction (history, &LevelRecord::gainReductionDb, "Gate Gain Reduction", parameterRanges::range.high),
@@ -338,8 +339,9 @@ Body::Body (PluginProcessor& p)
       characterAttachment (parameter (ids::characterId), characterHero.knob())
 {
     setName ("Body");
-    // The graph first, then what is drawn over it: the Depth drop under the Gate Threshold line, and the Timing inset.
-    for (juce::Component* c : { static_cast<juce::Component*> (&graph), static_cast<juce::Component*> (&depth),
+    // The graph first, then what is drawn over it: the Depth drop and the Hysteresis close line under the Gate Threshold
+    // line, and the Timing inset.
+    for (juce::Component* c : { static_cast<juce::Component*> (&graph), static_cast<juce::Component*> (&depth), static_cast<juce::Component*> (&close),
                                 static_cast<juce::Component*> (&threshold), static_cast<juce::Component*> (&timing),
                                 static_cast<juce::Component*> (&reduction), static_cast<juce::Component*> (&reductionLabel),
                                 static_cast<juce::Component*> (&output), static_cast<juce::Component*> (&outputLabel),
@@ -351,7 +353,8 @@ Body::Body (PluginProcessor& p)
     for (auto* hero : { &thresholdHero, &depthHero, &characterHero })
         heroRow.add (*hero);
     // The lines on the graph are the knobs' controls again, so a screen reader and Tab skip them, as they always have.
-    for (plugkit::ui::KeyboardSlider* line : { static_cast<plugkit::ui::KeyboardSlider*> (&threshold), static_cast<plugkit::ui::KeyboardSlider*> (&depth) })
+    for (plugkit::ui::KeyboardSlider* line : { static_cast<plugkit::ui::KeyboardSlider*> (&threshold), static_cast<plugkit::ui::KeyboardSlider*> (&depth),
+                                               static_cast<plugkit::ui::KeyboardSlider*> (&close) })
     {
         line->setAccessible (false);
         line->setWantsKeyboardFocus (false);
@@ -410,7 +413,7 @@ Body::Body (PluginProcessor& p)
     hysteresis->setLane (staple::ParameterRing::lane, staple::ParameterRing::offset);
     hysteresis->setActive (true);
     thresholdHero.addRing (*hysteresis);
-    staple::setHelp (*hysteresis, "Hysteresis, on Threshold's ring: it closes this far under the threshold, so it doesn't chatter.", "Hysteresis");
+    staple::setHelp (*hysteresis, "Hysteresis, on Threshold's ring and the dashed line under Threshold on the graph: it closes this far under the threshold, so it doesn't chatter.", "Hysteresis");
     lookaheadKnob->setHint ("Opens a little early so the first hit isn't cut. Adds latency.");
 
     for (auto* button : { &keyHighPass, &keyLowPass, &keyListen, &lookaheadOn })
@@ -598,9 +601,11 @@ void Body::resized()
     placeMeter (output, outputLabel);
     top.removeFromRight (gap);
     graph.setBounds (top);
-    // The Gate Threshold line and the Depth drop take the graph's scale, so they cover exactly the graph.
+    // The Gate Threshold line, the Depth drop and the Hysteresis close line take the graph's scale, so they cover exactly
+    // the graph.
     threshold.setBounds (top);
     depth.setBounds (top);
+    close.setBounds (top);
     // Gate Mode, chosen once per use, in the graph's top-left corner, and the Timing
     // inset under it, at a time effect's View Switch's inset (TimeEffectView's switchLeft and switchTop).
     using plugkit::ui::TimeEffectView;
