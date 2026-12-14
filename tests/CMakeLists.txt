@@ -41,6 +41,7 @@ if(GATE1_BUILD_PLUGIN)
     # Host-level checks drive the Plugin Shell the way a host does. One source per line, as above.
     add_executable(gate1_plugin_tests
         plugin/BodyTest.cpp
+        plugin/ParameterTextTest.cpp
         plugin/FactoryPresetsTest.cpp
         plugin/ScreensTest.cpp
         plugin/EditorTest.cpp
