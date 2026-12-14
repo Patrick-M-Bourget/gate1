@@ -345,9 +345,11 @@ Body::Body (PluginProcessor& p)
                                 static_cast<juce::Component*> (&output), static_cast<juce::Component*> (&outputLabel),
                                 static_cast<juce::Component*> (&slab), static_cast<juce::Component*> (&gateMode),
                                 static_cast<juce::Component*> (&detectionSource), static_cast<juce::Component*> (&keyFilterSlope),
-                                static_cast<juce::Component*> (&thresholdHero),
-                                static_cast<juce::Component*> (&depthHero), static_cast<juce::Component*> (&characterHero) })
+                                static_cast<juce::Component*> (&heroRow) })
         addAndMakeVisible (*c);
+    // The main row is plugkit's HeroRow (no slide-out panels in gate1 yet), so the slab is as wide as its three knobs.
+    for (auto* hero : { &thresholdHero, &depthHero, &characterHero })
+        heroRow.add (*hero);
     // The lines on the graph are the knobs' controls again, so a screen reader and Tab skip them, as they always have.
     for (plugkit::ui::KeyboardSlider* line : { static_cast<plugkit::ui::KeyboardSlider*> (&threshold), static_cast<plugkit::ui::KeyboardSlider*> (&depth) })
     {
@@ -420,8 +422,8 @@ Body::Body (PluginProcessor& p)
     // Tab goes as the eye does: Gate Mode, the main row left to right, then the advanced row (the footer's Advanced,
     // which opens it, is the footer's).
     int order = 0;
-    for (juce::Component* c : { static_cast<juce::Component*> (&gateMode), static_cast<juce::Component*> (&thresholdHero.knob()),
-                                static_cast<juce::Component*> (&depthHero.knob()), static_cast<juce::Component*> (&character),
+    // The HeroRow orders its own knobs inside it, left to right.
+    for (juce::Component* c : { static_cast<juce::Component*> (&gateMode), static_cast<juce::Component*> (&heroRow),
                                 static_cast<juce::Component*> (&attackKnob->knob()),
                                 static_cast<juce::Component*> (&holdKnob->knob()), static_cast<juce::Component*> (&releaseKnob->knob()),
                                 static_cast<juce::Component*> (&keyHighPass), static_cast<juce::Component*> (&highPassKnob->knob()),
@@ -550,12 +552,14 @@ void Body::resized()
 {
     auto area = getLocalBounds();
     const bool expanded = isExpanded();
-    const int heroRow = thresholdHero.idealHeight();
+    const int mainHeight = heroRow.idealHeight();
     const int smallRow = attackKnob->idealHeight();
     const int column = layout::controlColumn, groupGap = layout::groupGap, gap = layout::gap;
 
-    // The main row: Threshold, Depth and Character, close together.
-    const int mainWidth = 3 * heroWidth + 2 * groupGap;
+    // The main row: Threshold, Depth and Character, on plugkit's main panel row with no side controls. The slab around
+    // it is staple::mainPanel::slabWidth wide, the content inside its side padding this.
+    const int heroes = heroRow.idealWidth();
+    const int mainWidth = staple::mainPanel::slabWidth (0, heroes, 0) - 2 * ControlSlab::paddingSide;
     // The advanced row's groups at their natural widths: Timing; Key filter (Low cut, High cut, Listen, then the Key
     // and Slope switches in one column); Detection.
     const int switchColumn = std::max (detectionSource.idealWidth(), keyFilterSlope.idealWidth());
@@ -568,7 +572,7 @@ void Body::resized()
     // open, it grows up over the graph and only as much wider as the advanced row needs.
     const int contentWidth = expanded ? std::max (mainWidth, advancedWidth) : mainWidth;
     const int advancedHeight = expanded ? layout::captionHeight + smallRow + layout::advancedGap : 0;
-    const auto slabBounds = ControlSlab::floatingBounds (area, contentWidth, advancedHeight + heroRow);
+    const auto slabBounds = ControlSlab::floatingBounds (area, contentWidth, advancedHeight + mainHeight);
     slab.setBounds (slabBounds);
 
     // The graph and its meters above, running down behind the bell into the graph's fading lower edge.
@@ -662,13 +666,9 @@ void Body::resized()
         dividers.push_back (toSlab ({ content.getX(), content.getY() - layout::advancedGap / 2, content.getWidth(), 1 }));
     }
 
-    // The main row, one group of three, centred.
-    auto row = content.withSizeKeepingCentre (mainWidth, content.getHeight());
-    thresholdHero.setBounds (row.removeFromLeft (heroWidth).withHeight (heroRow));
-    row.removeFromLeft (groupGap);
-    depthHero.setBounds (row.removeFromLeft (heroWidth).withHeight (heroRow));
-    row.removeFromLeft (groupGap);
-    characterHero.setBounds (row.removeFromLeft (heroWidth).withHeight (heroRow));
+    // The main row, centred on the slab (plugkit's main panel row, no side controls).
+    const auto row = staple::mainPanel::layOut (content, 0, heroes, 0, heroRow.faceCentreY(), 0);
+    heroRow.setBounds (row.heroes.withHeight (mainHeight));
 
     slab.setDividers (std::move (dividers));
 }

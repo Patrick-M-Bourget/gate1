@@ -36,6 +36,7 @@
 #include "plugkit/ui/staple/controls/IconButton.h"
 #include "plugkit/ui/staple/controls/ControlSlab.h"
 #include "plugkit/ui/staple/controls/HeroControl.h"
+#include "plugkit/ui/staple/controls/HeroRow.h"
 #include "plugkit/ui/staple/controls/Knob.h"
 #include "plugkit/ui/staple/controls/LabelledKnob.h"
 #include "plugkit/ui/staple/controls/SegmentedSwitch.h"
@@ -67,9 +68,6 @@ using staple::ControlSlab;
 using staple::HeroControl;
 using staple::LabelledKnob;
 using staple::SegmentedSwitch;
-
-// A hero control's column in the main row.
-constexpr int heroWidth = 156;
 
 // The Timing inset, in the graph's top-left corner under Gate Mode: the Gate opening and closing as a shape, rising
 // over its attack, held open over its hold once the sound falls under Gate Threshold, and falling over its release, in
@@ -150,6 +148,8 @@ public:
     HeroControl& thresholdControl() { return thresholdHero; }
     HeroControl& depthControl() { return depthHero; }
     HeroControl& characterControl() { return characterHero; }
+    // The main row's three knobs, laid out by plugkit's HeroRow on staple::mainPanel's columns.
+    staple::HeroRow& mainRow() { return heroRow; }
     // The knob on the host parameter with this ID: Gate Threshold's, Gate Range's and Gate Character's are the main
     // row's.
     staple::Knob& knob (const juce::String& parameterId);
@@ -193,6 +193,7 @@ private:
 
     SegmentedSwitch gateMode, detectionSource, keyFilterSlope;
     HeroControl thresholdHero, depthHero, characterHero;
+    staple::HeroRow heroRow;
     juce::SliderParameterAttachment thresholdAttachment, depthAttachment, characterAttachment;
     staple::IconButton keyHighPass { "Key High-Pass", staple::Icon::lowCut };
     staple::IconButton keyLowPass { "Key Low-Pass", staple::Icon::highCut };
