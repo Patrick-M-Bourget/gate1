@@ -157,6 +157,8 @@ public:
     staple::HeroRow& mainRow() { return heroRow; }
     // Hysteresis, on Threshold's ring.
     staple::RangeRing& hysteresisRing() { return *hysteresis; }
+    // Gate Knee, on Gate Ratio's ring in the Detection group.
+    staple::ParameterRing& kneeRing() { return *knee; }
     // The knob on the host parameter with this ID: Gate Threshold's, Gate Range's and Gate Character's are the main
     // row's.
     staple::Knob& knob (const juce::String& parameterId);
@@ -211,7 +213,8 @@ private:
     std::vector<std::unique_ptr<LabelledKnob>> knobs;
     LabelledKnob *attackKnob = nullptr, *holdKnob = nullptr, *releaseKnob = nullptr;
     LabelledKnob *highPassKnob = nullptr, *lowPassKnob = nullptr;
-    LabelledKnob *ratioKnob = nullptr, *kneeKnob = nullptr, *lookaheadKnob = nullptr;
+    LabelledKnob *ratioKnob = nullptr, *lookaheadKnob = nullptr;
+    std::unique_ptr<staple::ParameterRing> knee;
     std::unique_ptr<staple::RangeRing> hysteresis;
     std::unique_ptr<juce::SliderParameterAttachment> hysteresisAttachment;
     // The advanced row as last laid out, to tell when a restored session opens or closes it.

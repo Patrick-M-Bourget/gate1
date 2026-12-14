@@ -111,11 +111,12 @@ TEST_CASE ("Up front: Threshold, Depth and Character on the slab, Gate Mode and 
     CHECK (body.characterControl().valueText() == "Balanced");
     // Nothing else is in view until the footer's Advanced opens the row.
     CHECK_FALSE (body.detectionSourceSwitch().isShowing());
-    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::kneeId, ids::keyHighPassId })
+    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::keyHighPassId })
     {
         CAPTURE (id);
         CHECK_FALSE (body.knob (id).isShowing());
     }
+    CHECK_FALSE (body.kneeRing().isShowing());
     CHECK_FALSE (body.keyHighPassButton().isShowing());
     // Gate Mode and the Timing inset sit on the graph.
     CHECK (body.levelGraph().getBounds().contains (body.gateModeSwitch().getBounds()));
@@ -130,7 +131,7 @@ TEST_CASE ("In the advanced row, every other control moves its own host paramete
     auto& body = bodyOf (host);
     body.setExpanded (true);
     host.settle();
-    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::kneeId,
+    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId,
                             ids::keyHighPassId, ids::keyLowPassId, ids::lookaheadId })
     {
         CAPTURE (id);
@@ -138,6 +139,11 @@ TEST_CASE ("In the advanced row, every other control moves its own host paramete
         knob.setValue (knob.getMinimum(), juce::sendNotificationSync);
         CHECK_THAT (host.parameter (id).getValue(), WithinAbs (0.0, 1.0e-9));
     }
+    // Gate Knee is on Gate Ratio's ring.
+    auto& knee = body.kneeRing();
+    CHECK (knee.isShowing());
+    knee.setValue (knee.getMinimum(), juce::sendNotificationSync);
+    CHECK_THAT (host.parameter (ids::kneeId).getValue(), WithinAbs (0.0, 1.0e-9));
     for (const auto* title : { "Key High-Pass", "Key Low-Pass", "Key Listen", "Gate Lookahead On" })
     {
         CAPTURE (title);
@@ -188,15 +194,15 @@ TEST_CASE ("Duck dims Gate Ratio and Gate Knee, which do nothing in it")
     Editor host;
     auto& body = bodyOf (host);
     CHECK (body.knob (ids::ratioId).isEnabled());
-    CHECK (body.knob (ids::kneeId).isEnabled());
+    CHECK (body.kneeRing().isEnabled());
     host.set (ids::gateModeId, 1.0f); // Duck
     host.settleUntil ([&] { return ! body.knob (ids::ratioId).isEnabled(); });
     CHECK_FALSE (body.knob (ids::ratioId).isEnabled());
-    CHECK_FALSE (body.knob (ids::kneeId).isEnabled());
+    CHECK_FALSE (body.kneeRing().isEnabled());
     CHECK (body.knob (ids::rangeId).isEnabled());
     host.set (ids::gateModeId, 0.0f);
     host.settleUntil ([&] { return body.knob (ids::ratioId).isEnabled(); });
-    CHECK (body.knob (ids::kneeId).isEnabled());
+    CHECK (body.kneeRing().isEnabled());
 }
 
 TEST_CASE ("The footer's Advanced opens the advanced row above the main row, and it stays as the editor reopens")
@@ -204,8 +210,9 @@ TEST_CASE ("The footer's Advanced opens the advanced row above the main row, and
     Editor host;
     auto& body = bodyOf (host);
     CHECK_FALSE (body.isExpanded());
-    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::kneeId, ids::lookaheadId })
+    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::lookaheadId })
         CHECK_FALSE (body.knob (id).isShowing());
+    CHECK_FALSE (body.kneeRing().isShowing());
     CHECK_FALSE (body.lookaheadButton().isShowing());
     CHECK_FALSE (body.detectionSourceSwitch().isShowing());
     const auto mainRowTop = body.getLocalArea (&body.knob (ids::thresholdId), body.knob (ids::thresholdId).getLocalBounds()).getY();
@@ -227,7 +234,8 @@ TEST_CASE ("The footer's Advanced opens the advanced row above the main row, and
     CHECK (body.controlSlab().getBounds().contains (body.keyFilterSlopeSwitch().getBounds()));
     CHECK (body.keyFilterSlopeSwitch().getY() >= body.detectionSourceSwitch().getBottom());
     CHECK (body.keyFilterSlopeSwitch().getBounds().getHorizontalRange().intersects (body.detectionSourceSwitch().getBounds().getHorizontalRange()));
-    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::kneeId, ids::lookaheadId })
+    CHECK (body.kneeRing().isShowing());
+    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::lookaheadId })
     {
         CAPTURE (id);
         CHECK (body.knob (id).isShowing());
@@ -253,7 +261,7 @@ TEST_CASE ("The footer's Advanced opens the advanced row above the main row, and
     host.editor->addToDesktop (0);
     host.editor->setVisible (true);
     CHECK (bodyOf (host).isExpanded());
-    CHECK (bodyOf (host).knob (ids::kneeId).isShowing());
+    CHECK (bodyOf (host).kneeRing().isShowing());
     CHECK (advancedOf (host).isOpen());
 
     // A second click closes it again.
@@ -261,7 +269,7 @@ TEST_CASE ("The footer's Advanced opens the advanced row above the main row, and
     host.settle();
     CHECK_FALSE (bodyOf (host).isExpanded());
     CHECK_FALSE (advancedOf (host).isOpen());
-    CHECK_FALSE (bodyOf (host).knob (ids::kneeId).isShowing());
+    CHECK_FALSE (bodyOf (host).kneeRing().isShowing());
 
     // Opened or closed by the body, the footer's Advanced shows it at once, with no tick in between.
     bodyOf (host).setExpanded (true);
@@ -270,7 +278,7 @@ TEST_CASE ("The footer's Advanced opens the advanced row above the main row, and
     CHECK_FALSE (advancedOf (host).isOpen());
     // A restored session opens it: the body follows on its tick, and the toggle with it.
     host.processor.setExpandedView (true);
-    host.settleUntil ([&] { return bodyOf (host).knob (ids::kneeId).isShowing(); });
+    host.settleUntil ([&] { return bodyOf (host).kneeRing().isShowing(); });
     CHECK (advancedOf (host).isOpen());
 }
 
@@ -402,9 +410,9 @@ TEST_CASE ("A session restored while the editor is open opens or closes the adva
         other.getStateInformation (state);
     }
     host.processor.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
-    host.settleUntil ([&] { return body.isExpanded() && body.knob (ids::kneeId).isShowing() && advancedOf (host).isOpen(); });
+    host.settleUntil ([&] { return body.isExpanded() && body.kneeRing().isShowing() && advancedOf (host).isOpen(); });
     CHECK (advancedOf (host).isOpen());
-    CHECK (body.knob (ids::kneeId).isShowing());
+    CHECK (body.kneeRing().isShowing());
 }
 
 TEST_CASE ("Dragging the Threshold line moves Gate Threshold, one undo step, and a double-click resets it")
@@ -802,4 +810,30 @@ TEST_CASE ("The graph's dashed close line sits Hysteresis under the Threshold li
     CHECK (host.processor.session().editHistory().undoSteps() == steps + 1);
     // The ring reads the same value.
     CHECK_THAT (body.hysteresisRing().getValue(), WithinAbs (host.value (ids::hysteresisId), 1.0e-3));
+}
+
+TEST_CASE ("Gate Knee is on Gate Ratio's ring, filled from the sweep's start, and sets its own parameter")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    body.setExpanded (true);
+    host.settle();
+    auto& ring = body.kneeRing();
+    auto& ratio = body.knob (ids::ratioId);
+    CHECK (ring.isShowing());
+    CHECK (ring.getTitle() == host.parameter (ids::kneeId).getName (64));
+    CHECK (ring.getFill() == staple::ParameterRing::Fill::fromStart);
+    CHECK (ring.getParentComponent() == ratio.getParentComponent());
+    CHECK (ring.getBounds() == ratio.getBounds());
+    CHECK (staple::helpAt (&ring, &body).text.contains ("softens the edge at the threshold."));
+    // Ratio's knob no longer has a Knee beside it: the Detection group holds Ratio and Lookahead.
+    CHECK (host.findAll<staple::Knob> ([&] (auto& k) { return k.isShowing() && k.getTitle() == host.parameter (ids::kneeId).getName (64); }).empty());
+
+    ring.setValue (ring.getMaximum(), juce::sendNotificationSync);
+    CHECK_THAT (host.parameter (ids::kneeId).getValue(), WithinAbs (1.0, 1.0e-6));
+    const auto ratioBefore = host.value (ids::ratioId);
+    ring.setValue (6.0, juce::sendNotificationSync);
+    CHECK_THAT (host.value (ids::kneeId), WithinAbs (6.0, 1.0e-3));
+    CHECK_THAT (host.value (ids::ratioId), WithinAbs (ratioBefore, 1.0e-6));
+    CHECK (ring.ringValue().startsWith ("6"));
 }
