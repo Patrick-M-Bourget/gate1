@@ -110,7 +110,7 @@ TEST_CASE ("Up front: Threshold, Depth and Character on the slab, Gate Mode and 
     CHECK (body.thresholdControl().valueText() == juce::String::fromUTF8 ("\xe2\x88\x92") + "80.0 dB");
     CHECK (body.characterControl().valueText() == "Balanced");
     // Nothing else is in view until the footer's Advanced opens the row.
-    CHECK_FALSE (body.detectionSourceSwitch().isShowing());
+    CHECK_FALSE (body.keyFilterSlopeSwitch().isShowing());
     for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::keyHighPassId })
     {
         CAPTURE (id);
@@ -214,7 +214,7 @@ TEST_CASE ("The footer's Advanced opens the advanced row above the main row, and
         CHECK_FALSE (body.knob (id).isShowing());
     CHECK_FALSE (body.kneeRing().isShowing());
     CHECK_FALSE (body.lookaheadButton().isShowing());
-    CHECK_FALSE (body.detectionSourceSwitch().isShowing());
+    CHECK_FALSE (body.keyFilterSlopeSwitch().isShowing());
     const auto mainRowTop = body.getLocalArea (&body.knob (ids::thresholdId), body.knob (ids::thresholdId).getLocalBounds()).getY();
     const auto slabTop = body.controlSlab().getY();
     auto& advanced = advancedOf (host);
@@ -227,13 +227,12 @@ TEST_CASE ("The footer's Advanced opens the advanced row above the main row, and
     CHECK (advanced.isOpen());
     // It stays put while the row opens.
     CHECK (advanced.getBounds() == advancedBounds);
-    CHECK (body.detectionSourceSwitch().isShowing());
-    CHECK (body.controlSlab().getBounds().contains (body.detectionSourceSwitch().getBounds()));
-    // Key Filter Slope sits under Detection Source, in the Key filter group, on the slab.
+    // Key Filter Slope sits in the Key filter group on the slab, centred on the knobs' faces; where the gate listens
+    // is the footer's Key.
     CHECK (body.keyFilterSlopeSwitch().isShowing());
     CHECK (body.controlSlab().getBounds().contains (body.keyFilterSlopeSwitch().getBounds()));
-    CHECK (body.keyFilterSlopeSwitch().getY() >= body.detectionSourceSwitch().getBottom());
-    CHECK (body.keyFilterSlopeSwitch().getBounds().getHorizontalRange().intersects (body.detectionSourceSwitch().getBounds().getHorizontalRange()));
+    const auto attackFace = body.getLocalArea (&body.knob (ids::attackTrimId), body.knob (ids::attackTrimId).getLocalBounds()).getCentreY();
+    CHECK (std::abs (body.keyFilterSlopeSwitch().getBounds().getCentreY() - attackFace) <= 1);
     CHECK (body.kneeRing().isShowing());
     for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::lookaheadId })
     {
@@ -351,7 +350,7 @@ TEST_CASE ("The Threshold line sits at Gate Threshold on the graph's scale")
     CHECK_FALSE (line.position().has_value());
 }
 
-TEST_CASE ("The Gate Mode and Detection Source switches pick their choice in one click, one undo step")
+TEST_CASE ("The Gate Mode switch picks its choice in one click, one undo step")
 {
     Editor host;
     auto& body = bodyOf (host);
@@ -367,10 +366,6 @@ TEST_CASE ("The Gate Mode and Detection Source switches pick their choice in one
     CHECK (mode.segment (1).getToggleState());
     CHECK_FALSE (mode.segment (0).getToggleState());
     CHECK (host.processor.session().editHistory().undoSteps() == steps + 1);
-    // And it follows the host.
-    host.set (ids::detectionSourceId, 1.0f);
-    host.settleUntil ([&] { return body.detectionSourceSwitch().chosen() == 1; });
-    CHECK (body.detectionSourceSwitch().segment (1).getToggleState());
 }
 
 TEST_CASE ("The Key Filter Slope switch picks 12, 24 or 48 dB/oct for both key filters, one undo step")
@@ -467,7 +462,6 @@ TEST_CASE ("Every control says what it does in the help strip, and its buttons p
     CHECK (helpOf (body.knob (ids::lookaheadId)).text.endsWith ("Adds latency."));
     CHECK (helpOf (body.keyListenButton()).text == "Hear what the gate is listening to.");
     CHECK (helpOf (body.gateModeSwitch()).text.startsWith ("Gate cuts the gaps."));
-    CHECK (helpOf (body.detectionSourceSwitch()).text == "Listen to this track, or to a sidechain from your DAW.");
     CHECK (helpOf (body.keyFilterSlopeSwitch()).text == "How steep the key filters cut.");
     for (auto* button : { &body.keyHighPassButton(), &body.keyLowPassButton(), &body.keyListenButton(), &body.lookaheadButton() })
         CHECK (button->getTooltip().isEmpty());
@@ -492,7 +486,7 @@ TEST_CASE ("The slab lets clicks through to its controls, and sits inside the bo
     }
     for (juce::Component* c : { static_cast<juce::Component*> (&body.keyHighPassButton()), static_cast<juce::Component*> (&body.keyLowPassButton()),
                                 static_cast<juce::Component*> (&body.keyListenButton()), static_cast<juce::Component*> (&body.lookaheadButton()),
-                                static_cast<juce::Component*> (&body.detectionSourceSwitch()) })
+                                static_cast<juce::Component*> (&body.keyFilterSlopeSwitch()) })
         CHECK (slab.getBounds().contains (c->getBounds()));
     const auto centre = body.getLocalArea (&body.knob (ids::attackTrimId), body.knob (ids::attackTrimId).getLocalBounds()).getCentre();
     CHECK (body.getComponentAt (centre) != &slab);

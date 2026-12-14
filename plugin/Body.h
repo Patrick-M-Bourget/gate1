@@ -164,7 +164,6 @@ public:
     staple::Knob& knob (const juce::String& parameterId);
     LabelledKnob& advancedKnob (const juce::String& parameterId);
     SegmentedSwitch& gateModeSwitch() { return gateMode; }
-    SegmentedSwitch& detectionSourceSwitch() { return detectionSource; }
     SegmentedSwitch& keyFilterSlopeSwitch() { return keyFilterSlope; }
     staple::IconButton& lookaheadButton() { return lookaheadOn; }
     staple::IconButton& keyHighPassButton() { return keyHighPass; }
@@ -201,7 +200,7 @@ private:
     plugkit::ui::MeterLabel outputLabel { "Out" };
     ControlSlab slab;
 
-    SegmentedSwitch gateMode, detectionSource, keyFilterSlope;
+    SegmentedSwitch gateMode, keyFilterSlope;
     HeroControl thresholdHero, depthHero, characterHero;
     staple::HeroRow heroRow;
     juce::SliderParameterAttachment thresholdAttachment, depthAttachment, characterAttachment;

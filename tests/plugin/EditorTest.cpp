@@ -4,6 +4,7 @@
 #include "TemporaryProcessor.h"
 #include "plugkit/test/EditorHarness.h"
 #include "plugkit/ui/HeaderBar.h"
+#include "plugkit/ui/staple/Help.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -55,14 +56,14 @@ TEST_CASE ("The Output readout reads Output Gain, and greys out under Global Byp
     CHECK (output.isNotApplied());
 }
 
-TEST_CASE ("The footer is laid out as every plugin's: Global Bypass, the Source selector, then Advanced, the Output readout and UI Scale")
+TEST_CASE ("The footer is laid out as every plugin's: Global Bypass, the Source and Key selectors, then Advanced, the Output readout and UI Scale")
 {
     namespace footer = staple::tokens::footer;
     Editor host;
     auto& editor = dynamic_cast<gate1::PluginEditor&> (*host.editor);
     auto& bar = editor.footer();
     for (juce::Component* c : { static_cast<juce::Component*> (&bar.globalBypass()), static_cast<juce::Component*> (&bar.sourceSelector()),
-                                static_cast<juce::Component*> (&bar.advanced()), static_cast<juce::Component*> (&bar.outputReadout()),
+                                static_cast<juce::Component*> (&bar.keySelector()), static_cast<juce::Component*> (&bar.advanced()), static_cast<juce::Component*> (&bar.outputReadout()),
                                 static_cast<juce::Component*> (&bar.uiScaleMenu()) })
     {
         CAPTURE (c->getName());
@@ -77,7 +78,38 @@ TEST_CASE ("The footer is laid out as every plugin's: Global Bypass, the Source 
     CHECK (bar.advanced().getRight() + footer::gap == bar.outputReadout().getX());
     CHECK (bar.outputReadout().getRight() + footer::gap == bar.uiScaleMenu().getX());
     CHECK (bar.uiScaleMenu().getRight() == bar.getWidth() - footer::inset);
-    CHECK (bar.sourceSelector().getRight() < bar.advanced().getX());
+    // Key right after Source.
+    CHECK (bar.keySelector().getX() == bar.sourceSelector().getRight() + footer::gap);
+    CHECK (bar.keySelector().getRight() < bar.advanced().getX());
+    // Tab: Bypass, Source, Key, Advanced.
+    CHECK (bar.sourceSelector().getExplicitFocusOrder() < bar.keySelector().getExplicitFocusOrder());
+    CHECK (bar.keySelector().getExplicitFocusOrder() < bar.advanced().getExplicitFocusOrder());
+}
+
+TEST_CASE ("The footer's Key selector picks where the gate listens, one undo step, and follows the host")
+{
+    namespace ids = gate1::parameters;
+    Editor host;
+    auto& editor = dynamic_cast<gate1::PluginEditor&> (*host.editor);
+    auto& selector = editor.footer().keySelector();
+    auto& chip = selector.chip();
+    CHECK (chip.isShowing());
+    CHECK (selector.getLabel() == "Key");
+    CHECK (chip.getButtonText() == "Internal");
+    CHECK (staple::helpAt (&selector, &editor).text == "Listen to this track, or to a sidechain from your DAW.");
+    const int steps = host.processor.session().editHistory().undoSteps();
+    chip.pick (1);
+    host.settleUntil ([&] { return chip.getButtonText() == "External"; });
+    CHECK (host.value (ids::detectionSourceId) > 0.5f);
+    CHECK (chip.getButtonText() == "External");
+    CHECK (host.processor.session().editHistory().undoSteps() == steps + 1);
+    host.processor.session().editHistory().undo();
+    host.settleUntil ([&] { return chip.getButtonText() == "Internal"; });
+    CHECK (host.value (ids::detectionSourceId) < 0.5f);
+    // It follows the host.
+    host.set (ids::detectionSourceId, 1.0f);
+    host.settleUntil ([&] { return chip.getButtonText() == "External"; });
+    CHECK (chip.getButtonText() == "External");
 }
 
 TEST_CASE ("The footer's power button switches Global Bypass, and \"Bypassed\" shows beside it while it is on")
