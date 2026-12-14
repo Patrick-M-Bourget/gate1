@@ -1,6 +1,7 @@
 #include "Parameters.h"
 
 #include "Sources.h"
+#include "plugkit/ui/ParameterTable.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,31 +13,14 @@ namespace gate1::parameters
 namespace
 {
 
-// A range that moves evenly.
-juce::NormalisableRange<float> linearRange (ParameterRange range)
-{
-    return { static_cast<float> (range.low), static_cast<float> (range.high) };
-}
-
-// A range that moves evenly in log space, as times and frequencies are heard: each doubling takes the same travel.
-// The maths runs in double, so a value set by the host survives save and reload exactly. As comp1's.
-juce::NormalisableRange<float> logRange (ParameterRange range)
-{
-    return { static_cast<float> (range.low),
-             static_cast<float> (range.high),
-             [] (float start, float end, float normalised) {
-                 return static_cast<float> (start * std::pow (double { end } / start, double { normalised }));
-             },
-             [] (float start, float end, float value) {
-                 return static_cast<float> (std::log (double { value } / start) / std::log (double { end } / start));
-             },
-             [] (float, float, float value) { return value; } };
-}
+namespace table = plugkit::ui::parameterTable;
+using table::fixedText;
+using table::linear;
 
 // Gate Ratio, 1.5:1 to ∞:1: the travel is even in 1 - 1/Gate Ratio, the share of each dB under Gate Threshold the
 // expander takes off, from 1.5:1's third at the bottom to all of it at the top. So ∞:1, the hard gate, sits at the
 // top, reached exactly, and the expander Ratios get the most travel (2:1 at a quarter, 4:1 at five eighths). The
-// maths runs in double, as logRange's does.
+// maths runs in double, as plugkit's logarithmic travel does.
 juce::NormalisableRange<float> ratioRange()
 {
     // 1/1.5: how much of 1 - 1/Gate Ratio lies between 1.5:1's third and all of it.
@@ -56,15 +40,6 @@ juce::NormalisableRange<float> ratioRange()
              [] (float, float, float value) {
                  return std::isinf (value) ? value : std::max (value, static_cast<float> (parameterRanges::ratio.low));
              } };
-}
-
-// Fixed-precision text, so value -> text -> value -> text round-trips.
-juce::AudioParameterFloatAttributes withText (int decimals, const juce::String& label)
-{
-    return juce::AudioParameterFloatAttributes()
-        .withLabel (label)
-        .withStringFromValueFunction ([decimals] (float value, int) { return juce::String (value, decimals); })
-        .withValueFromStringFunction ([] (const juce::String& text) { return text.getFloatValue(); });
 }
 
 // Gate Character's text: 0.00 to 1.00, Tight to Natural.
@@ -101,62 +76,46 @@ juce::AudioParameterFloatAttributes ratioText()
         });
 }
 
-std::unique_ptr<juce::AudioParameterFloat> floatParameter (const char* id,
-                                                           const juce::String& name,
-                                                           juce::NormalisableRange<float> range,
-                                                           double defaultValue,
-                                                           juce::AudioParameterFloatAttributes attributes)
-{
-    return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 1 }, name, std::move (range), static_cast<float> (defaultValue), std::move (attributes));
-}
-
-std::unique_ptr<juce::AudioParameterBool> onOff (const char* id, const juce::String& name, bool defaultValue)
-{
-    return std::make_unique<juce::AudioParameterBool> (juce::ParameterID { id, 1 }, name, defaultValue);
-}
-
 } // namespace
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 {
     namespace ranges = parameterRanges;
+    using table::Bool;
+    using table::Choice;
+    using table::Float;
     const Settings defaults;
+    const auto trim = [] (const juce::String& id, const juce::String& name) {
+        return Float { id, name, linear (trimLow, trimHigh), 0.0, trimText() };
+    };
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
-    // Gate Source first: the sound the Gate is set up for. It gives Gate Character its path; picking one in the editor
-    // writes that sound's starting settings (Sources.h).
-    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { sourceId, 1 }, "Gate Source", sourceNames(), 0));
-    // The choices are GateMode's and DetectionSource's, in their order, which sessions save by index: it never changes.
-    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { gateModeId, 1 },
-                                                              "Gate Mode",
-                                                              juce::StringArray { "Gate", "Duck" },
-                                                              static_cast<int> (defaults.gateMode)),
-                floatParameter (thresholdId, "Gate Threshold", linearRange (ranges::threshold), defaults.thresholdDb, withText (2, "dB")),
-                floatParameter (rangeId, "Gate Range", linearRange (ranges::range), defaults.rangeDb, withText (2, "dB")),
-                floatParameter (ratioId, "Gate Ratio", ratioRange(), defaults.ratio, ratioText()),
-                floatParameter (characterId, "Gate Character", { 0.0f, 1.0f }, defaultCharacter, characterText()),
-                floatParameter (attackTrimId, "Gate Attack Trim", { static_cast<float> (trimLow), static_cast<float> (trimHigh) }, 0.0, trimText()),
-                floatParameter (holdTrimId, "Gate Hold Trim", { static_cast<float> (trimLow), static_cast<float> (trimHigh) }, 0.0, trimText()),
-                floatParameter (releaseTrimId, "Gate Release Trim", { static_cast<float> (trimLow), static_cast<float> (trimHigh) }, 0.0, trimText()),
-                floatParameter (kneeId, "Gate Knee", linearRange (ranges::knee), defaults.kneeDb, withText (2, "dB")),
-                floatParameter (hysteresisId, "Hysteresis", linearRange (ranges::hysteresis), defaults.hysteresisDb, withText (2, "dB")),
-                onOff (lookaheadOnId, "Gate Lookahead On", defaults.lookaheadOn),
-                floatParameter (lookaheadId, "Gate Lookahead", linearRange (ranges::lookahead), defaults.lookaheadMs, withText (2, "ms")),
-                std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { detectionSourceId, 1 },
-                                                              "Detection Source",
-                                                              juce::StringArray { "Internal", "External" },
-                                                              static_cast<int> (defaults.detectionSource)),
-                onOff (keyHighPassOnId, "Key High-Pass", defaults.keyHighPassOn),
-                floatParameter (keyHighPassId, "Key High-Pass Frequency", logRange (ranges::keyHighPass), defaults.keyHighPassHz, withText (1, "Hz")),
-                onOff (keyLowPassOnId, "Key Low-Pass", defaults.keyLowPassOn),
-                floatParameter (keyLowPassId, "Key Low-Pass Frequency", logRange (ranges::keyLowPass), defaults.keyLowPassHz, withText (1, "Hz")),
-                // The choices are keyFilterSlopes', in their order, which sessions save by index: it never changes.
-                std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { keyFilterSlopeId, 1 },
-                                                              "Key Filter Slope",
-                                                              juce::StringArray { "12", "24", "48" },
-                                                              0,
-                                                              juce::AudioParameterChoiceAttributes().withLabel ("dB/oct")));
+    table::addTo (layout, {
+        // Gate Source first: the sound the Gate is set up for. It gives Gate Character its path; picking one in the editor
+        // writes that sound's starting settings (Sources.h).
+        Choice { sourceId, "Gate Source", sourceNames(), 0 },
+        // The choices are GateMode's and DetectionSource's, in their order, which sessions save by index: it never changes.
+        Choice { gateModeId, "Gate Mode", { "Gate", "Duck" }, static_cast<int> (defaults.gateMode) },
+        Float { thresholdId, "Gate Threshold", linear (ranges::threshold), defaults.thresholdDb, fixedText (2, "dB") },
+        Float { rangeId, "Gate Range", linear (ranges::range), defaults.rangeDb, fixedText (2, "dB") },
+        Float { ratioId, "Gate Ratio", ratioRange(), defaults.ratio, ratioText() },
+        Float { characterId, "Gate Character", linear (0.0, 1.0), defaultCharacter, characterText() },
+        trim (attackTrimId, "Gate Attack Trim"),
+        trim (holdTrimId, "Gate Hold Trim"),
+        trim (releaseTrimId, "Gate Release Trim"),
+        Float { kneeId, "Gate Knee", linear (ranges::knee), defaults.kneeDb, fixedText (2, "dB") },
+        Float { hysteresisId, "Hysteresis", linear (ranges::hysteresis), defaults.hysteresisDb, fixedText (2, "dB") },
+        Bool { lookaheadOnId, "Gate Lookahead On", defaults.lookaheadOn },
+        Float { lookaheadId, "Gate Lookahead", linear (ranges::lookahead), defaults.lookaheadMs, fixedText (2, "ms") },
+        Choice { detectionSourceId, "Detection Source", { "Internal", "External" }, static_cast<int> (defaults.detectionSource) },
+        Bool { keyHighPassOnId, "Key High-Pass", defaults.keyHighPassOn },
+        Float { keyHighPassId, "Key High-Pass Frequency", table::logarithmic (ranges::keyHighPass), defaults.keyHighPassHz, fixedText (1, "Hz") },
+        Bool { keyLowPassOnId, "Key Low-Pass", defaults.keyLowPassOn },
+        Float { keyLowPassId, "Key Low-Pass Frequency", table::logarithmic (ranges::keyLowPass), defaults.keyLowPassHz, fixedText (1, "Hz") },
+        // The choices are keyFilterSlopes', in their order, which sessions save by index: it never changes.
+        Choice { keyFilterSlopeId, "Key Filter Slope", { "12", "24", "48" }, 0, true, "dB/oct" },
+    });
     plugkit::ui::addOutputParameters (layout);
-    layout.add (onOff (globalBypassId, "Global Bypass", defaults.globalBypass));
+    table::addTo (layout, { Bool { globalBypassId, "Global Bypass", defaults.globalBypass } });
     return layout;
 }
 
