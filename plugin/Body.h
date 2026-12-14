@@ -37,6 +37,7 @@
 #include "plugkit/ui/OutputMeter.h"
 #include "plugkit/ui/staple/controls/IconButton.h"
 #include "plugkit/ui/staple/controls/ControlSlab.h"
+#include "plugkit/ui/staple/controls/EnvelopeInset.h"
 #include "plugkit/ui/staple/controls/HeroControl.h"
 #include "plugkit/ui/staple/controls/HeroRow.h"
 #include "plugkit/ui/staple/controls/Knob.h"
@@ -73,58 +74,6 @@ using staple::HeroControl;
 using staple::LabelledKnob;
 using staple::SegmentedSwitch;
 
-// The Timing inset, in the graph's top-left corner under Gate Mode: the Gate opening and closing as a shape, rising
-// over its attack, held open over its hold once the sound falls under Gate Threshold, and falling over its release, in
-// three equal parts, each part's handle placed along it by that time (as a time knob would turn: log for attack and
-// release). Each part is named under it, and reads its time there while its handle is hovered or dragged. Dragging a handle left and right moves that time, by its trim from where Character sets it (Shift for
-// fine), one gesture, one undo step, stopping where the trim does; a double-click takes the trim off. Only the handles take the mouse, so a press anywhere
-// else passes through to the graph; a screen reader skips it, the advanced row's knobs being the same controls.
-class TimingInset final : public juce::Component, private plugkit::ui::EditorTick::Client
-{
-public:
-    enum class Handle
-    {
-        attack,
-        hold,
-        release,
-    };
-
-    explicit TimingInset (PluginProcessor& processor);
-    ~TimingInset() override;
-
-    juce::Point<float> handleCentre (Handle which) const;
-    juce::Rectangle<float> plotArea() const;
-
-    void paint (juce::Graphics& g) override;
-    bool hitTest (int x, int y) override;
-    void mouseMove (const juce::MouseEvent&) override;
-    void mouseExit (const juce::MouseEvent&) override;
-    void mouseDown (const juce::MouseEvent&) override;
-    void mouseDrag (const juce::MouseEvent&) override;
-    void mouseUp (const juce::MouseEvent&) override;
-    void mouseDoubleClick (const juce::MouseEvent&) override;
-
-    static constexpr int width = 312, height = 118;
-    static constexpr float handleRadius = 6.0f, hitRadius = 10.0f;
-
-private:
-    void tick (double) override;
-    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
-    std::optional<Handle> handleAt (juce::Point<float> p) const;
-    juce::RangedAudioParameter& parameterOf (Handle which) const;
-    // The times the Gate uses now, and where each sits along its part (0 to 1).
-    std::array<double, 3> times() const;
-    static float positionOf (size_t which, double ms);
-    static double timeAt (size_t which, float position);
-
-    PluginProcessor& processor;
-    std::array<juce::RangedAudioParameter*, 3> parameters; // the trims
-    std::array<float, 3> shown {};                         // each time's position along its part, as drawn
-    std::array<double, 3> shownMs {};
-    std::optional<Handle> hovered, dragging;
-    float dragFrom = 0.0f;
-};
-
 class Body final : public juce::Component, private plugkit::ui::EditorTick::Client
 {
 public:
@@ -146,7 +95,9 @@ public:
     plugkit::ui::ThresholdLine& thresholdLine() { return threshold; }
     plugkit::ui::DepthLine& depthLine() { return depth; }
     plugkit::ui::CloseLine& closeLine() { return close; }
-    TimingInset& timingInset() { return timing; }
+    // The Timing inset, in the graph's top-left corner under Gate Mode (plugkit's EnvelopeInset): the Gate's Attack, Hold
+    // and Release, each handle dragging its trim from where Character sets it.
+    staple::EnvelopeInset& timingInset() { return timing; }
     ControlSlab& controlSlab() { return slab; }
     plugkit::ui::GainReductionMeter& gainReductionMeter() { return reduction; }
     plugkit::ui::OutputMeter& outputMeter() { return output; }
@@ -193,7 +144,7 @@ private:
     plugkit::ui::DepthLine depth;
     plugkit::ui::CloseLine close;
     plugkit::ui::ThresholdLine threshold;
-    TimingInset timing;
+    staple::EnvelopeInset timing;
     plugkit::ui::GainReductionMeter reduction;
     plugkit::ui::MeterLabel reductionLabel { "GR" };
     plugkit::ui::OutputMeter output;

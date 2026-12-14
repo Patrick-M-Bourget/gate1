@@ -709,9 +709,9 @@ TEST_CASE ("The Timing inset's handles drag the Gate's attack, hold and release 
     juce::NormalisableRange<double> hold { gate1::parameterRanges::hold.low, gate1::parameterRanges::hold.high };
     hold.setSkewForCentre (50.0);
     for (const auto& [which, share, startX] :
-         { std::tuple { gate1::TimingInset::Handle::attack, logShare (settings.attackMs, gate1::parameterRanges::attack), plot.getX() },
-           std::tuple { gate1::TimingInset::Handle::hold, static_cast<float> (hold.convertTo0to1 (settings.holdMs)), plot.getX() + third },
-           std::tuple { gate1::TimingInset::Handle::release, logShare (settings.releaseMs, gate1::parameterRanges::release), plot.getX() + 2.0f * third } })
+         { std::tuple { std::size_t { 0 }, logShare (settings.attackMs, gate1::parameterRanges::attack), plot.getX() },
+           std::tuple { std::size_t { 1 }, static_cast<float> (hold.convertTo0to1 (settings.holdMs)), plot.getX() + third },
+           std::tuple { std::size_t { 2 }, logShare (settings.releaseMs, gate1::parameterRanges::release), plot.getX() + 2.0f * third } })
     {
         const auto centre = timing.handleCentre (which);
         CHECK_THAT (centre.x, WithinAbs (startX + std::max (0.04f, share) * third, 0.5));
@@ -725,7 +725,7 @@ TEST_CASE ("The Timing inset's handles drag the Gate's attack, hold and release 
     const float dx = std::round (third * 0.1f);
     const double expected = 150.0 * std::pow (800.0, static_cast<double> (dx / third));
     const int steps = host.processor.session().editHistory().undoSteps();
-    const auto from = timing.handleCentre (gate1::TimingInset::Handle::release);
+    const auto from = timing.handleCentre (std::size_t { 2 });
     const juce::Point<float> to { from.x + dx, from.y };
     timing.mouseDown (harness::mouseEvent (timing, from, juce::ModifierKeys::leftButtonModifier, from));
     timing.mouseDrag (harness::mouseEvent (timing, to, juce::ModifierKeys::leftButtonModifier, from));
@@ -737,7 +737,7 @@ TEST_CASE ("The Timing inset's handles drag the Gate's attack, hold and release 
     CHECK (host.processor.session().editHistory().undoSteps() == steps + 1);
 
     // Dragging far past where the trim runs out stops at four times.
-    const auto now = timing.handleCentre (gate1::TimingInset::Handle::release);
+    const auto now = timing.handleCentre (std::size_t { 2 });
     timing.mouseDown (harness::mouseEvent (timing, now, juce::ModifierKeys::leftButtonModifier, now));
     timing.mouseDrag (harness::mouseEvent (timing, { now.x + third, now.y }, juce::ModifierKeys::leftButtonModifier, now));
     timing.mouseUp (harness::mouseEvent (timing, { now.x + third, now.y }, {}, now));
@@ -745,7 +745,7 @@ TEST_CASE ("The Timing inset's handles drag the Gate's attack, hold and release 
     CHECK_THAT (host.processor.heldSettings().releaseMs, WithinRel (600.0, 1.0e-4));
 
     // A double-click takes the trim off.
-    const auto end = timing.handleCentre (gate1::TimingInset::Handle::release);
+    const auto end = timing.handleCentre (std::size_t { 2 });
     timing.mouseDoubleClick (harness::mouseEvent (timing, end, juce::ModifierKeys::leftButtonModifier, end));
     host.settle();
     CHECK_THAT (host.value (ids::releaseTrimId), WithinAbs (0.0, 1e-6));

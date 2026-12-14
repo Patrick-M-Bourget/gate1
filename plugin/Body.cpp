@@ -52,13 +52,12 @@ juce::String characterText (double c)
     return c < 0.2 ? "Tight" : c < 0.4 ? "Fairly tight" : c < 0.6 ? "Balanced" : c < 0.8 ? "Fairly natural" : "Natural";
 }
 
-// ---- TimingInset ----------------------------------------------------------------------------------------------
+// ---- The Timing inset's parts -----------------------------------------------------------------------------------
 
 namespace
 {
 constexpr std::array<const char*, 3> timingNames { "Attack", "Hold", "Release" };
 constexpr std::array<const char*, 3> trimIds { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId };
-constexpr float insetPadding = 12.0f, captionBlock = 30.0f;
 
 // How each time travels along its part: as a time knob turns, log for attack and release, Hold given its low end.
 const std::array<juce::NormalisableRange<double>, 3>& timeTravel()
@@ -76,237 +75,36 @@ const std::array<juce::NormalisableRange<double>, 3>& timeTravel()
     }();
     return travel;
 }
+
+// The Timing inset's parts: Attack, Hold and Release, each on its trim, placed by the time the Gate uses now (Character
+// plus the trim), a drag setting the trim that gives the time dragged to.
+std::vector<staple::EnvelopeInset::Part> timingParts (PluginProcessor& processor)
+{
+    using Part = staple::EnvelopeInset::Part;
+    constexpr std::array kinds { Part::Kind::rise, Part::Kind::hold, Part::Kind::fall };
+    std::vector<Part> parts;
+    for (size_t i = 0; i < timingNames.size(); ++i)
+    {
+        auto* trim = processor.parameterState().getParameter (trimIds[i]);
+        jassert (trim != nullptr);
+        const auto timeOf = [i] (const auto& t) { return i == 0 ? t.attackMs : i == 1 ? t.holdMs : t.releaseMs; };
+        parts.push_back ({ .name = timingNames[i],
+                           .parameter = trim,
+                           .kind = kinds[i],
+                           .positionOf = [i] (double ms)
+                           {
+                               const auto& travel = timeTravel()[i];
+                               return static_cast<float> (travel.convertTo0to1 (travel.snapToLegalValue (ms)));
+                           },
+                           .timeAt = [i] (float position)
+                           { return timeTravel()[i].convertFrom0to1 (juce::jlimit (0.0, 1.0, static_cast<double> (position))); },
+                           .timeNow = [&processor, timeOf] { return timeOf (processor.heldSettings()); },
+                           .valueFor = [&processor, timeOf] (double ms) { return trimFor (timeOf (processor.heldUntrimmedTiming()), ms); },
+                           .text = [] (double ms) { return timeText (ms); } });
+    }
+    return parts;
+}
 } // namespace
-
-TimingInset::TimingInset (PluginProcessor& p)
-    : plugkit::ui::EditorTick::Client (static_cast<juce::Component&> (*this)), processor (p)
-{
-    setName ("Timing Inset");
-    for (size_t i = 0; i < parameters.size(); ++i)
-    {
-        parameters[i] = processor.parameterState().getParameter (trimIds[i]);
-        jassert (parameters[i] != nullptr);
-    }
-    shownMs = times();
-    for (size_t i = 0; i < shown.size(); ++i)
-        shown[i] = positionOf (i, shownMs[i]);
-}
-
-std::array<double, 3> TimingInset::times() const
-{
-    const auto settings = processor.heldSettings();
-    return { settings.attackMs, settings.holdMs, settings.releaseMs };
-}
-
-float TimingInset::positionOf (size_t which, double ms)
-{
-    const auto& travel = timeTravel()[which];
-    return static_cast<float> (travel.convertTo0to1 (travel.snapToLegalValue (ms)));
-}
-
-double TimingInset::timeAt (size_t which, float position)
-{
-    return timeTravel()[which].convertFrom0to1 (juce::jlimit (0.0, 1.0, static_cast<double> (position)));
-}
-
-TimingInset::~TimingInset() = default;
-
-juce::RangedAudioParameter& TimingInset::parameterOf (Handle which) const { return *parameters[static_cast<size_t> (which)]; }
-
-juce::Rectangle<float> TimingInset::plotArea() const
-{
-    return getLocalBounds().toFloat().reduced (insetPadding).withTrimmedTop (4.0f).withTrimmedBottom (captionBlock);
-}
-
-juce::Point<float> TimingInset::handleCentre (Handle which) const
-{
-    // Three equal parts. Attack's handle ends the rise, Hold's ends the hold, Release's ends the fall.
-    const auto plot = plotArea();
-    const float third = plot.getWidth() / 3.0f;
-    const auto at = [this] (Handle h) { return juce::jlimit (0.0f, 1.0f, shown[static_cast<size_t> (h)]); };
-    switch (which)
-    {
-        case Handle::attack:
-            return { plot.getX() + std::max (0.04f, at (Handle::attack)) * third, plot.getY() };
-        case Handle::hold:
-            return { plot.getX() + third + std::max (0.02f, at (Handle::hold)) * third, plot.getY() };
-        case Handle::release:
-            return { plot.getX() + 2.0f * third + std::max (0.04f, at (Handle::release)) * third, plot.getBottom() };
-    }
-    return {};
-}
-
-void TimingInset::tick (double)
-{
-    if (dragging)
-        return;
-    const auto now = times();
-    if (now == shownMs)
-        return;
-    shownMs = now;
-    for (size_t i = 0; i < shown.size(); ++i)
-        shown[i] = positionOf (i, shownMs[i]);
-    repaint();
-}
-
-void TimingInset::paint (juce::Graphics& g)
-{
-    const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
-    // A raised card floating on the graph, with no outline (Pat, Dec 13: no rectangular outlines on a visualizer).
-    g.setColour (colour::raised.withAlpha (0.9f));
-    g.fillRoundedRectangle (bounds, size::r3);
-
-    const auto plot = plotArea();
-    const float third = plot.getWidth() / 3.0f;
-
-    // The thirds' guides: where the sound falls under Gate Threshold (the Hold starts) and where the Hold may end.
-    const float dashes[] = { 3.0f, 3.0f };
-    for (int i = 1; i < 3; ++i)
-    {
-        juce::Path guide;
-        const float x = plot.getX() + static_cast<float> (i) * third;
-        guide.startNewSubPath (x, plot.getY());
-        guide.lineTo (x, plot.getBottom());
-        juce::Path dashed;
-        juce::PathStrokeType (1.0f).createDashedStroke (dashed, guide, dashes, 2);
-        g.setColour (colour::line3);
-        g.fillPath (dashed);
-    }
-    g.setColour (colour::line2);
-    g.fillRect (juce::Rectangle<float> (plot.getX(), plot.getBottom() - 0.5f, plot.getWidth(), 1.0f));
-
-    // The Gate opening and closing: up over Gate Attack, open while the sound is loud, held over Gate Hold, down over
-    // Gate Release.
-    const auto attack = handleCentre (Handle::attack);
-    const auto hold = handleCentre (Handle::hold);
-    const auto release = handleCentre (Handle::release);
-    juce::Path shape;
-    shape.startNewSubPath (plot.getX(), plot.getBottom());
-    shape.lineTo (attack);
-    shape.lineTo (hold);
-    shape.lineTo (release);
-    juce::Path filled (shape);
-    filled.lineTo (plot.getX(), plot.getBottom());
-    filled.closeSubPath();
-    g.setGradientFill (juce::ColourGradient (colour::curveMain.withAlpha (0.32f), 0.0f, plot.getY(), colour::curveMain.withAlpha (0.04f), 0.0f,
-                                             plot.getBottom(), false));
-    g.fillPath (filled);
-    g.setColour (colour::curveMain);
-    g.strokePath (shape, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-    // Each part's name under it, and its time under that only while its handle is hovered or dragged, as every value
-    // on a graph in the suite (plugkit's design-system/components/Handles).
-    for (size_t i = 0; i < 3; ++i)
-    {
-        const auto which = static_cast<Handle> (i);
-        const juce::Rectangle<float> caption { plot.getX() + static_cast<float> (i) * third, plot.getBottom() + 6.0f, third, 13.0f };
-        const bool lit = hovered == which || dragging == which;
-        g.setFont (staple::readoutLabelFont());
-        g.setColour (lit ? colour::text1 : staple::tokens::readout::label);
-        g.drawText (timingNames[i], caption, juce::Justification::centred, false);
-        if (! lit)
-            continue;
-        g.setFont (staple::readoutValueFont());
-        g.setColour (staple::tokens::readout::value);
-        g.drawText (timeText (shownMs[i]), caption.translated (0.0f, 13.0f), juce::Justification::centred, false);
-    }
-
-    for (size_t i = 0; i < 3; ++i)
-    {
-        const auto which = static_cast<Handle> (i);
-        staple::handles::paint (g, handleCentre (which), { handleRadius, dragging == which, hovered == which, 1.0f });
-    }
-}
-
-std::optional<TimingInset::Handle> TimingInset::handleAt (juce::Point<float> p) const
-{
-    std::optional<Handle> nearest;
-    float best = hitRadius;
-    for (auto which : { Handle::attack, Handle::hold, Handle::release })
-    {
-        const float d = p.getDistanceFrom (handleCentre (which));
-        if (d <= best)
-        {
-            best = d;
-            nearest = which;
-        }
-    }
-    return nearest;
-}
-
-bool TimingInset::hitTest (int x, int y) { return handleAt ({ static_cast<float> (x), static_cast<float> (y) }).has_value(); }
-
-void TimingInset::mouseMove (const juce::MouseEvent& e)
-{
-    const auto now = handleAt (e.position);
-    if (now != hovered)
-    {
-        hovered = now;
-        setMouseCursor (now ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
-        repaint();
-    }
-}
-
-void TimingInset::mouseExit (const juce::MouseEvent&)
-{
-    hovered.reset();
-    repaint();
-}
-
-void TimingInset::mouseDown (const juce::MouseEvent& e)
-{
-    dragging = handleAt (e.position);
-    if (! dragging)
-        return;
-    dragFrom = shown[static_cast<size_t> (*dragging)];
-    parameterOf (*dragging).beginChangeGesture();
-    repaint();
-}
-
-void TimingInset::mouseDrag (const juce::MouseEvent& e)
-{
-    if (! dragging)
-        return;
-    // Across one part is the time's whole travel; the handle follows the pointer until the trim runs out.
-    const auto which = static_cast<size_t> (*dragging);
-    const float third = plotArea().getWidth() / 3.0f;
-    const float scale = e.mods.isShiftDown() ? 0.25f : 1.0f;
-    const float position = juce::jlimit (0.0f, 1.0f, dragFrom + static_cast<float> (e.getDistanceFromDragStartX()) / third * scale);
-    const auto base = processor.heldUntrimmedTiming();
-    const std::array baseMs { base.attackMs, base.holdMs, base.releaseMs };
-    const double trim = trimFor (baseMs[which], timeAt (which, position));
-    auto& p = parameterOf (*dragging);
-    p.setValueNotifyingHost (p.convertTo0to1 (static_cast<float> (trim)));
-    shownMs = times();
-    shown[which] = positionOf (which, shownMs[which]);
-    repaint();
-}
-
-void TimingInset::mouseUp (const juce::MouseEvent&)
-{
-    if (! dragging)
-        return;
-    parameterOf (*dragging).endChangeGesture();
-    dragging.reset();
-    tick (0.0);
-    repaint();
-}
-
-void TimingInset::mouseDoubleClick (const juce::MouseEvent& e)
-{
-    const auto which = handleAt (e.position);
-    if (! which)
-        return;
-    auto& p = parameterOf (*which);
-    p.beginChangeGesture();
-    p.setValueNotifyingHost (p.getDefaultValue());
-    p.endChangeGesture();
-}
-
-std::unique_ptr<juce::AccessibilityHandler> TimingInset::createAccessibilityHandler()
-{
-    return createIgnoredAccessibilityHandler (*this);
-}
 
 // ---- Body -----------------------------------------------------------------------------------------------------
 
@@ -325,7 +123,7 @@ Body::Body (PluginProcessor& p)
       depth (parameter (ids::rangeId), parameter (ids::thresholdId)),
       close (parameter (ids::hysteresisId), parameter (ids::thresholdId), "Hysteresis"),
       threshold (parameter (ids::thresholdId)),
-      timing (p),
+      timing (timingParts (p)),
       reduction (history, &LevelRecord::gainReductionDb, "Gate Gain Reduction", parameterRanges::range.high),
       output (p),
       gateMode (parameter (ids::gateModeId)),
@@ -615,7 +413,7 @@ void Body::resized()
     using plugkit::ui::TimeEffectView;
     gateMode.setBounds (top.getX() + TimeEffectView::switchLeft, top.getY() + TimeEffectView::switchTop, gateMode.idealWidth(),
                         SegmentedSwitch::height);
-    timing.setBounds (gateMode.getX(), gateMode.getBottom() + 10, TimingInset::width, TimingInset::height);
+    timing.setBounds (gateMode.getX(), gateMode.getBottom() + 10, timing.idealWidth(), staple::EnvelopeInset::height);
     threshold.keepPillClearOf (threshold.getLocalArea (this, timing.getBounds()).toFloat());
     // The Depth floor stays clear of the graph's faded lower edge and the slab's bell.
     depth.keepFloorAbove (depthFloorFromBottom);
