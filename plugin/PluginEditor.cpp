@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 
 #include "Parameters.h"
+#include "plugkit/ui/staple/Help.h"
 #include "plugkit/ui/staple/Tokens.h"
 
 #include <algorithm>
@@ -35,6 +36,7 @@ Footer::Footer (PluginProcessor& p)
       processor (p),
       bypass (p.parameterState(), parameters::globalBypassId),
       source (*p.parameterState().getParameter (parameters::sourceId), p.session().editHistory(), "Source", sourceChipConfig (p)),
+      key (*p.parameterState().getParameter (parameters::detectionSourceId), p.session().editHistory(), "Key"),
       popover (p, p.parameterState(), outputPopoverOptions()),
       uiScale (p.session())
 {
@@ -48,9 +50,10 @@ Footer::Footer (PluginProcessor& p)
         *p.parameterState().getParameter (parameters::outputGainId), output.outputGain());
     output.outputGain().onValueChange = [this] { tick (0.0); };
     popover.attachTo (output, *this);
+    staple::setHelp (key, "Listen to this track, or to a sidechain from your DAW.", "Key");
     int order = 0;
     for (juce::Component* child : { static_cast<juce::Component*> (&bypass), static_cast<juce::Component*> (&source),
-                                    static_cast<juce::Component*> (&advancedToggle), static_cast<juce::Component*> (&output),
+                                    static_cast<juce::Component*> (&key), static_cast<juce::Component*> (&advancedToggle), static_cast<juce::Component*> (&output),
                                     static_cast<juce::Component*> (&uiScale) })
     {
         addAndMakeVisible (*child);
@@ -78,10 +81,12 @@ void Footer::resized()
     namespace footer = staple::tokens::footer;
     auto row = getLocalBounds().reduced (footer::inset, 0);
     row = row.withSizeKeepingCentre (row.getWidth(), footer::itemHeight);
-    // Global Bypass, then the Source selector, which moves over while "Bypassed" shows.
+    // Global Bypass, then the Source and Key selectors, which move over while "Bypassed" shows.
     bypass.setBounds (row.removeFromLeft (bypass.getIdealWidth()));
     row.removeFromLeft (footer::gap);
     source.setBounds (row.removeFromLeft (source.getIdealWidth()));
+    row.removeFromLeft (footer::gap);
+    key.setBounds (row.removeFromLeft (key.getIdealWidth()));
     // From the right: UI Scale, the Output readout, then Advanced, first of the right-hand side.
     uiScale.setBounds (row.removeFromRight (footer::itemHeight));
     row.removeFromRight (footer::gap);

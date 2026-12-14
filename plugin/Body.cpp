@@ -329,7 +329,6 @@ Body::Body (PluginProcessor& p)
       reduction (history, &LevelRecord::gainReductionDb, "Gate Gain Reduction", parameterRanges::range.high),
       output (p),
       gateMode (parameter (ids::gateModeId)),
-      detectionSource (parameter (ids::detectionSourceId)),
       keyFilterSlope (parameter (ids::keyFilterSlopeId)),
       thresholdHero ("Threshold", "The gate opens when the sound gets louder than this.", staple::tokens::knob::gain),
       depthHero ("Depth", "How far the gaps between hits drop. Full depth is silence.", staple::tokens::knob::gain),
@@ -346,7 +345,7 @@ Body::Body (PluginProcessor& p)
                                 static_cast<juce::Component*> (&reduction), static_cast<juce::Component*> (&reductionLabel),
                                 static_cast<juce::Component*> (&output), static_cast<juce::Component*> (&outputLabel),
                                 static_cast<juce::Component*> (&slab), static_cast<juce::Component*> (&gateMode),
-                                static_cast<juce::Component*> (&detectionSource), static_cast<juce::Component*> (&keyFilterSlope),
+                                static_cast<juce::Component*> (&keyFilterSlope),
                                 static_cast<juce::Component*> (&heroRow) })
         addAndMakeVisible (*c);
     // The main row is plugkit's HeroRow (no slide-out panels in gate1 yet), so the slab is as wide as its three knobs.
@@ -427,7 +426,6 @@ Body::Body (PluginProcessor& p)
     staple::setHelp (keyListen, "Hear what the gate is listening to.", "Key Listen");
     staple::setHelp (lookaheadOn, "Turns Lookahead on or off. On adds latency.", "Lookahead");
     staple::setHelp (gateMode, "Gate cuts the gaps. Duck turns the sound down while the key plays.", "Gate Mode");
-    staple::setHelp (detectionSource, "Listen to this track, or to a sidechain from your DAW.", "Key");
     staple::setHelp (keyFilterSlope, "How steep the key filters cut.", "Slope");
     keyHighPassAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (ids::keyHighPassOnId), keyHighPass);
     keyLowPassAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (ids::keyLowPassOnId), keyLowPass);
@@ -445,7 +443,7 @@ Body::Body (PluginProcessor& p)
                                 static_cast<juce::Component*> (&holdKnob->knob()), static_cast<juce::Component*> (&releaseKnob->knob()),
                                 static_cast<juce::Component*> (&keyHighPass), static_cast<juce::Component*> (&highPassKnob->knob()),
                                 static_cast<juce::Component*> (&keyLowPass), static_cast<juce::Component*> (&lowPassKnob->knob()),
-                                static_cast<juce::Component*> (&keyListen), static_cast<juce::Component*> (&detectionSource),
+                                static_cast<juce::Component*> (&keyListen),
                                 static_cast<juce::Component*> (&keyFilterSlope),
                                 static_cast<juce::Component*> (&ratioKnob->knob()), static_cast<juce::Component*> (knee.get()),
                                 static_cast<juce::Component*> (&lookaheadOn),
@@ -507,7 +505,7 @@ void Body::setExpanded (bool expanded)
 {
     processor.setExpandedView (expanded);
     expandedShown = expanded;
-    for (juce::Component* c : { static_cast<juce::Component*> (&detectionSource), static_cast<juce::Component*> (&keyFilterSlope),
+    for (juce::Component* c : { static_cast<juce::Component*> (&keyFilterSlope),
                                 static_cast<juce::Component*> (&keyHighPass), static_cast<juce::Component*> (&keyLowPass),
                                 static_cast<juce::Component*> (&keyListen),
                                 static_cast<juce::Component*> (&lookaheadOn) })
@@ -561,9 +559,9 @@ void Body::paintOverChildren (juce::Graphics& g)
     g.setColour (colour::curveMain);
     for (const auto& [name, r] : groups)
         g.drawText (name.toUpperCase(), r.withHeight (layout::captionHeight), juce::Justification::centredLeft, false);
-    // Detection Source's and Key Filter Slope's names, each under its switch as a knob's is under it (paintKnobName).
-    for (auto [name, control] : { std::pair { "Key", &detectionSource }, std::pair { "Slope", &keyFilterSlope } })
-        staple::paintKnobName (g, { name }, juce::Rectangle<int> (control->getX(), control->getBottom() + LabelledKnob::gap, control->getWidth(), keyLabelHeight));
+    // Key Filter Slope's name on the knobs' names' line, as a knob's is under it (paintKnobName).
+    if (keyFilterSlope.isVisible())
+        staple::paintKnobName (g, { "Slope" }, juce::Rectangle<int> (keyFilterSlope.getX(), attackKnob->getY() + attackKnob->labelTop(), keyFilterSlope.getWidth(), keyLabelHeight));
 }
 
 void Body::resized()
@@ -578,9 +576,9 @@ void Body::resized()
     // it is staple::mainPanel::slabWidth wide, the content inside its side padding this.
     const int heroes = heroRow.idealWidth();
     const int mainWidth = staple::mainPanel::slabWidth (0, heroes, 0) - 2 * ControlSlab::paddingSide;
-    // The advanced row's groups at their natural widths: Timing; Key filter (Low cut, High cut, Listen, then the Key
-    // and Slope switches in one column); Detection.
-    const int switchColumn = std::max (detectionSource.idealWidth(), keyFilterSlope.idealWidth());
+    // The advanced row's groups at their natural widths: Timing; Key filter (Low cut, High cut, Listen, then the Slope
+    // switch); Detection. Where the gate listens (Key) is the footer's.
+    const int switchColumn = keyFilterSlope.idealWidth();
     const int timingWidth = 3 * column;
     const int keyWidth = 2 * (buttonSize + column) + buttonSize + gap + switchColumn;
     const int detectionWidth = column + buttonSize + column;
@@ -588,7 +586,8 @@ void Body::resized()
     const int advancedWidth = timingWidth + keyWidth + detectionWidth + 2 * groupGap;
     // eq1's floating shape (plugkit's standard): the slab floats centred around the main row, never the window's width;
     // open, it grows up over the graph and only as much wider as the advanced row needs.
-    const int contentWidth = expanded ? std::max (mainWidth, advancedWidth) : mainWidth;
+    // Grown by whole pixels each side, so the main row, centred in it, stays exactly where it was.
+    const int contentWidth = expanded ? mainWidth + 2 * ((std::max (mainWidth, advancedWidth) - mainWidth + 1) / 2) : mainWidth;
     const int advancedHeight = expanded ? layout::captionHeight + smallRow + layout::advancedGap : 0;
     const auto slabBounds = ControlSlab::floatingBounds (area, contentWidth, advancedHeight + mainHeight);
     slab.setBounds (slabBounds);
@@ -665,17 +664,9 @@ void Body::resized()
         place (lowPassKnob);
         placeButton (keyListen);
         row.removeFromLeft (gap);
-        // One column: the key's source with its name under it, and Key Filter Slope with its own on the knobs' names'
-        // line, the two filling the knobs' height.
-        {
-            const auto columnArea = row.removeFromLeft (switchColumn).withHeight (smallRow);
-            const auto centred = [&columnArea] (int w, int y) {
-                return juce::Rectangle<int> (w, SegmentedSwitch::height).withPosition (columnArea.getCentreX() - w / 2, columnArea.getY() + y);
-            };
-            const int slopeTop = attackKnob->labelTop() - LabelledKnob::gap - SegmentedSwitch::height;
-            detectionSource.setBounds (centred (detectionSource.idealWidth(), std::max (0, slopeTop - keyLabelHeight - LabelledKnob::gap - SegmentedSwitch::height - 2)));
-            keyFilterSlope.setBounds (centred (keyFilterSlope.idealWidth(), slopeTop));
-        }
+        // Key Filter Slope, centred on the knobs' faces, its name on their names' line (paintOverChildren).
+        keyFilterSlope.setBounds (juce::Rectangle<int> (switchColumn, SegmentedSwitch::height).withCentre ({ row.getX() + switchColumn / 2, faceY() }));
+        row.removeFromLeft (switchColumn);
         group (2, "Detection");
         place (ratioKnob);
         // Knee's ring lies over Ratio's knob, inside Ratio's own component, so it shows and hides with it.
