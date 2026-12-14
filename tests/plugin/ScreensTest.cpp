@@ -58,4 +58,16 @@ TEST_CASE ("Snapshots: the editor with the advanced row closed and open, with hi
     host.settleAnimations();
     harness::writeSnapshot (*host.editor, "after-advanced-open", {}, 2.0f);
     editor.body().setExpanded (false);
+
+    // Hysteresis at 8 dB: the dashed close line under the Threshold line, at rest and hovered.
+    host.set (gate1::parameters::hysteresisId, 8.0f);
+    host.settle();
+    playHits (host, 1.2);
+    host.settleAnimations();
+    harness::writeSnapshot (*host.editor, "hysteresis-close-line", {}, 2.0f);
+    auto& close = editor.body().closeLine();
+    const auto at = *close.handleCentre();
+    close.mouseEnter (harness::mouseEvent (close, at, {}, at));
+    host.settle();
+    harness::writeSnapshot (*host.editor, "hysteresis-close-line-hovered", {}, 2.0f);
 }

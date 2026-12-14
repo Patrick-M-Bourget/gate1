@@ -145,6 +145,7 @@ public:
     // plugkit's Threshold Line and Depth Line (Depth is Gate Range), over the graph.
     plugkit::ui::ThresholdLine& thresholdLine() { return threshold; }
     plugkit::ui::DepthLine& depthLine() { return depth; }
+    plugkit::ui::CloseLine& closeLine() { return close; }
     TimingInset& timingInset() { return timing; }
     ControlSlab& controlSlab() { return slab; }
     plugkit::ui::GainReductionMeter& gainReductionMeter() { return reduction; }
@@ -189,6 +190,7 @@ private:
     plugkit::ui::LevelHistory<LevelRecord> history;
     plugkit::ui::LevelGraph graph;
     plugkit::ui::DepthLine depth;
+    plugkit::ui::CloseLine close;
     plugkit::ui::ThresholdLine threshold;
     TimingInset timing;
     plugkit::ui::GainReductionMeter reduction;

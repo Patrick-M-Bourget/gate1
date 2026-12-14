@@ -772,3 +772,34 @@ TEST_CASE ("Hysteresis is on Threshold's ring, hanging below its pointer, and se
     CHECK_THAT (host.parameter (ids::hysteresisId).getValue(), WithinAbs (1.0, 1.0e-6));
     CHECK_THAT (host.value (ids::thresholdId), WithinAbs (-40.0, 1.0e-3));
 }
+
+TEST_CASE ("The graph's dashed close line sits Hysteresis under the Threshold line, and dragging it sets Hysteresis")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    auto& close = body.closeLine();
+    CHECK (close.getBounds() == body.levelGraph().getBounds());
+    // The knobs are the controls for a screen reader and Tab; the lines on the graph are for the mouse.
+    CHECK_FALSE (close.getWantsKeyboardFocus());
+    host.set (ids::thresholdId, -30.0f);
+    host.set (ids::hysteresisId, 6.0f);
+    host.settle();
+    const float h = static_cast<float> (close.getHeight());
+    CHECK_THAT (close.lineY(), WithinAbs (h * 36.0f / 60.0f, 0.5));
+    REQUIRE (close.handleCentre().has_value());
+    const auto at = *close.handleCentre();
+    CHECK (std::abs (at.x - body.thresholdLine().handleCentre().x) >= 2.0f * plugkit::ui::ThresholdLine::hitRadius);
+
+    // Down by a sixtieth of the height for each dB: 3 dB down, 3 dB more Hysteresis, one undo step, Threshold unmoved.
+    const int steps = host.processor.session().editHistory().undoSteps();
+    const juce::Point<float> to { at.x, at.y + h * 3.0f / 60.0f };
+    close.mouseDown (harness::mouseEvent (close, at, juce::ModifierKeys::leftButtonModifier, at));
+    close.mouseDrag (harness::mouseEvent (close, to, juce::ModifierKeys::leftButtonModifier, at));
+    close.mouseUp (harness::mouseEvent (close, to, {}, at));
+    host.settle();
+    CHECK_THAT (host.value (ids::hysteresisId), WithinAbs (9.0, 0.2));
+    CHECK_THAT (host.value (ids::thresholdId), WithinAbs (-30.0, 1.0e-3));
+    CHECK (host.processor.session().editHistory().undoSteps() == steps + 1);
+    // The ring reads the same value.
+    CHECK_THAT (body.hysteresisRing().getValue(), WithinAbs (host.value (ids::hysteresisId), 1.0e-3));
+}
