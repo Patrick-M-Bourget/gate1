@@ -279,12 +279,16 @@ TEST_CASE ("The slab has no side column: closed it floats centred around the mai
     Editor host;
     auto& body = bodyOf (host);
     auto& slab = body.controlSlab();
-    const auto heroes = body.thresholdControl().getBounds().getUnion (body.characterControl().getBounds());
-    // Closed: centred under the graph, the main row centred on it with the slab's padding either side and nothing
-    // else beside it.
+    const auto inBody = [&body] (juce::Component& c) { return body.getLocalArea (&c, c.getLocalBounds()); };
+    const auto heroesArea = [&] { return inBody (body.thresholdControl()).getUnion (inBody (body.characterControl())); };
+    const auto heroes = heroesArea();
+    // Closed: centred under the graph, exactly plugkit's main panel slab for three knobs (staple::mainPanel), and the
+    // three knobs centred on it with nothing else beside them.
     CHECK (std::abs (slab.getBounds().getCentreX() - body.getLocalBounds().getCentreX()) <= 1);
-    CHECK (heroes.getX() - slab.getX() == staple::ControlSlab::paddingSide);
-    CHECK (slab.getRight() - heroes.getRight() == staple::ControlSlab::paddingSide);
+    CHECK (slab.getWidth() == staple::mainPanel::slabWidth (0, body.mainRow().idealWidth(), 0));
+    CHECK (body.mainRow().idealWidth() == staple::mainPanel::heroesWidth (3));
+    CHECK (std::abs (heroes.getCentreX() - slab.getBounds().getCentreX()) <= 1);
+    CHECK (heroes.getWidth() == staple::mainPanel::heroesWidth (3));
     // Open: still floating centred, never the window's width (eq1's floating shape, plugkit's standard), the main row
     // still centred and where it was.
     click (advancedOf (host));
@@ -293,7 +297,7 @@ TEST_CASE ("The slab has no side column: closed it floats centred around the mai
     CHECK (std::abs (slab.getBounds().getCentreX() - body.getLocalBounds().getCentreX()) <= 1);
     CHECK (slab.getX() > 0);
     CHECK (slab.getWidth() < body.getWidth());
-    CHECK (body.thresholdControl().getBounds().getUnion (body.characterControl().getBounds()) == heroes);
+    CHECK (heroesArea() == heroes);
     // The advanced row's groups spread evenly: as much space before Timing as after Detection, within rounding.
     const auto first = body.advancedKnob (ids::attackTrimId).getBounds();
     const auto last = body.advancedKnob (ids::lookaheadId).getBounds();
@@ -470,7 +474,7 @@ TEST_CASE ("The slab lets clicks through to its controls, and sits inside the bo
     auto& slab = body.controlSlab();
     CHECK (body.getLocalBounds().contains (slab.getBounds()));
     for (auto* hero : { &body.thresholdControl(), &body.depthControl(), &body.characterControl() })
-        CHECK (slab.getBounds().contains (hero->getBounds()));
+        CHECK (slab.getBounds().contains (body.getLocalArea (hero, hero->getLocalBounds())));
     // Every control on the slab is inside it.
     for (const auto* id : { ids::thresholdId, ids::rangeId, ids::ratioId, ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId,
                             ids::keyHighPassId, ids::keyLowPassId })
