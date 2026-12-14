@@ -389,7 +389,6 @@ Body::Body (PluginProcessor& p)
     lowPassKnob = &addKnob (ids::keyLowPassId, "High cut");
     ratioKnob = &addKnob (ids::ratioId, "Ratio");
     kneeKnob = &addKnob (ids::kneeId, "Knee");
-    hysteresisKnob = &addKnob (ids::hysteresisId, "Hysteresis");
     lookaheadKnob = &addKnob (ids::lookaheadId, "Lookahead");
     highPassKnob->off = [this] { return ! processor.heldSettings().keyHighPassOn; };
     lowPassKnob->off = [this] { return ! processor.heldSettings().keyLowPassOn; };
@@ -400,7 +399,18 @@ Body::Body (PluginProcessor& p)
     lowPassKnob->setHint ("Cuts highs from what the gate listens to. You still hear them.");
     ratioKnob->setHint (juce::String::fromUTF8 ("How hard it turns the gaps down. \xe2\x88\x9e:1 is a hard gate. Does nothing in Duck."));
     kneeKnob->setHint ("Softens the edge at the threshold.");
-    hysteresisKnob->setHint ("It closes this far under the threshold, so it doesn't chatter.");
+    // Hysteresis on Threshold's ring, hanging below its pointer.
+    hysteresis = std::make_unique<staple::RangeRing> (thresholdHero.knob(), parameter (ids::hysteresisId).getName (64));
+    hysteresisAttachment = std::make_unique<juce::SliderParameterAttachment> (parameter (ids::hysteresisId), *hysteresis);
+    hysteresis->describe (parameter (ids::hysteresisId));
+    hysteresis->textFromValueFunction = [] (double plain) { return readoutText (ids::hysteresisId, plain); };
+    hysteresis->spokenValue = hysteresis->textFromValueFunction;
+    hysteresis->setDoubleClickReturnValue (true, parameter (ids::hysteresisId).convertFrom0to1 (parameter (ids::hysteresisId).getDefaultValue()));
+    hysteresis->setPlacement (staple::RangeRing::Placement::belowValue);
+    hysteresis->setLane (staple::ParameterRing::lane, staple::ParameterRing::offset);
+    hysteresis->setActive (true);
+    thresholdHero.addRing (*hysteresis);
+    staple::setHelp (*hysteresis, "Hysteresis, on Threshold's ring: it closes this far under the threshold, so it doesn't chatter.", "Hysteresis");
     lookaheadKnob->setHint ("Opens a little early so the first hit isn't cut. Adds latency.");
 
     for (auto* button : { &keyHighPass, &keyLowPass, &keyListen, &lookaheadOn })
@@ -431,7 +441,7 @@ Body::Body (PluginProcessor& p)
                                 static_cast<juce::Component*> (&keyListen), static_cast<juce::Component*> (&detectionSource),
                                 static_cast<juce::Component*> (&keyFilterSlope),
                                 static_cast<juce::Component*> (&ratioKnob->knob()), static_cast<juce::Component*> (&kneeKnob->knob()),
-                                static_cast<juce::Component*> (&hysteresisKnob->knob()), static_cast<juce::Component*> (&lookaheadOn),
+                                static_cast<juce::Component*> (&lookaheadOn),
                                 static_cast<juce::Component*> (&lookaheadKnob->knob()) })
         c->setExplicitFocusOrder (++order);
 
@@ -527,7 +537,7 @@ void Body::tick (double)
     dim (highPassKnob, settings.keyHighPassOn);
     dim (lowPassKnob, settings.keyLowPassOn);
     dim (lookaheadKnob, settings.lookaheadOn);
-    for (auto* k : { attackKnob, holdKnob, releaseKnob, hysteresisKnob })
+    for (auto* k : { attackKnob, holdKnob, releaseKnob })
         k->repaint();
 
     if (keyListen.getToggleState() != settings.keyListen)
@@ -565,7 +575,7 @@ void Body::resized()
     const int switchColumn = std::max (detectionSource.idealWidth(), keyFilterSlope.idealWidth());
     const int timingWidth = 3 * column;
     const int keyWidth = 2 * (buttonSize + column) + buttonSize + gap + switchColumn;
-    const int detectionWidth = 3 * column + buttonSize + column;
+    const int detectionWidth = 2 * column + buttonSize + column;
     const std::vector<int> groupWidths { timingWidth, keyWidth, detectionWidth };
     const int advancedWidth = timingWidth + keyWidth + detectionWidth + 2 * groupGap;
     // eq1's floating shape (plugkit's standard): the slab floats centred around the main row, never the window's width;
@@ -657,7 +667,7 @@ void Body::resized()
             keyFilterSlope.setBounds (centred (keyFilterSlope.idealWidth(), slopeTop));
         }
         group (2, "Detection");
-        for (auto* k : { ratioKnob, kneeKnob, hysteresisKnob })
+        for (auto* k : { ratioKnob, kneeKnob })
             place (k);
         placeButton (lookaheadOn);
         place (lookaheadKnob);

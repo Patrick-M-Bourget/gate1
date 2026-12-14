@@ -130,7 +130,7 @@ TEST_CASE ("In the advanced row, every other control moves its own host paramete
     auto& body = bodyOf (host);
     body.setExpanded (true);
     host.settle();
-    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::kneeId, ids::hysteresisId,
+    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::kneeId,
                             ids::keyHighPassId, ids::keyLowPassId, ids::lookaheadId })
     {
         CAPTURE (id);
@@ -204,7 +204,7 @@ TEST_CASE ("The footer's Advanced opens the advanced row above the main row, and
     Editor host;
     auto& body = bodyOf (host);
     CHECK_FALSE (body.isExpanded());
-    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::kneeId, ids::hysteresisId, ids::lookaheadId })
+    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::kneeId, ids::lookaheadId })
         CHECK_FALSE (body.knob (id).isShowing());
     CHECK_FALSE (body.lookaheadButton().isShowing());
     CHECK_FALSE (body.detectionSourceSwitch().isShowing());
@@ -227,7 +227,7 @@ TEST_CASE ("The footer's Advanced opens the advanced row above the main row, and
     CHECK (body.controlSlab().getBounds().contains (body.keyFilterSlopeSwitch().getBounds()));
     CHECK (body.keyFilterSlopeSwitch().getY() >= body.detectionSourceSwitch().getBottom());
     CHECK (body.keyFilterSlopeSwitch().getBounds().getHorizontalRange().intersects (body.detectionSourceSwitch().getBounds().getHorizontalRange()));
-    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::kneeId, ids::hysteresisId, ids::lookaheadId })
+    for (const auto* id : { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId, ids::ratioId, ids::kneeId, ids::lookaheadId })
     {
         CAPTURE (id);
         CHECK (body.knob (id).isShowing());
@@ -455,7 +455,7 @@ TEST_CASE ("Every control says what it does in the help strip, and its buttons p
     CHECK (helpOf (body.depthControl().knob()).text == "How far the gaps between hits drop. Full depth is silence.");
     CHECK (helpOf (body.characterControl().knob()).text.startsWith ("How fast it opens and closes"));
     CHECK (helpOf (body.knob (ids::attackTrimId)).text == "Nudges the attack faster or slower from where Character sets it.");
-    CHECK (helpOf (body.knob (ids::hysteresisId)).text == "It closes this far under the threshold, so it doesn't chatter.");
+    CHECK (helpOf (body.hysteresisRing()).text.endsWith ("it closes this far under the threshold, so it doesn't chatter."));
     CHECK (helpOf (body.knob (ids::lookaheadId)).text.endsWith ("Adds latency."));
     CHECK (helpOf (body.keyListenButton()).text == "Hear what the gate is listening to.");
     CHECK (helpOf (body.gateModeSwitch()).text.startsWith ("Gate cuts the gaps."));
@@ -748,4 +748,27 @@ TEST_CASE ("The Timing inset's handles drag the Gate's attack, hold and release 
     host.settle();
     CHECK_THAT (host.value (ids::releaseTrimId), WithinAbs (0.0, 1e-6));
     CHECK_THAT (host.processor.heldSettings().releaseMs, WithinRel (150.0, 1.0e-6));
+}
+
+TEST_CASE ("Hysteresis is on Threshold's ring, hanging below its pointer, and sets its own parameter")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    host.settle();
+    auto& ring = body.hysteresisRing();
+    CHECK (ring.isShowing());
+    CHECK (ring.getTitle() == "Hysteresis");
+    CHECK (ring.getPlacement() == staple::RangeRing::Placement::belowValue);
+    CHECK (ring.getBounds() == body.thresholdControl().knob().getBounds());
+    CHECK (body.thresholdControl().knob().getExplicitFocusOrder() < ring.getExplicitFocusOrder());
+
+    host.set (ids::thresholdId, -40.0f);
+    host.set (ids::hysteresisId, 6.0f);
+    host.settle();
+    CHECK (ring.rangeEnds (body.thresholdControl().knob().getValue(), ring.getValue()) == juce::Range<double> (-46.0, -40.0));
+    CHECK (ring.ringValue().startsWith ("6"));
+
+    ring.setValue (ring.getMaximum(), juce::sendNotificationSync);
+    CHECK_THAT (host.parameter (ids::hysteresisId).getValue(), WithinAbs (1.0, 1.0e-6));
+    CHECK_THAT (host.value (ids::thresholdId), WithinAbs (-40.0, 1.0e-3));
 }

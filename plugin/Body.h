@@ -19,7 +19,9 @@
 // in three groups: Timing (the trims Gate Attack Trim, Gate Hold Trim and Gate Release Trim, each nudging its time up
 // or down from wherever Character sets it and reading the time that results), Key filter (the key's Low cut and High
 // cut with their switches, Key Listen, Detection Source and Key Filter Slope, 12, 24 or 48 dB/oct for both cuts) and
-// Detection (Gate Ratio, Gate Knee, Hysteresis, Gate Lookahead with its switch). Closed, the slab floats centred under
+// Detection (Gate Ratio, Gate Knee, Gate Lookahead with its switch). Hysteresis is on Threshold's ring (Pat, 2026-12-14:
+// multi-function knobs, as eq1's band Gain with its range): plugkit's RangeRing hanging below the Threshold pointer, how
+// far under it the gate closes. Closed, the slab floats centred under
 // the graph around the main row alone; open, it runs the body's width, the advanced row's groups spread evenly across
 // it (staple::spreadEvenly) and the main row staying centred and put.
 // Character keeps its meaning whatever the trims do: it never reads anything but where it sits. Whether the advanced
@@ -39,6 +41,8 @@
 #include "plugkit/ui/staple/controls/HeroRow.h"
 #include "plugkit/ui/staple/controls/Knob.h"
 #include "plugkit/ui/staple/controls/LabelledKnob.h"
+#include "plugkit/ui/staple/controls/ParameterRing.h"
+#include "plugkit/ui/staple/controls/RangeRing.h"
 #include "plugkit/ui/staple/controls/SegmentedSwitch.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -150,6 +154,8 @@ public:
     HeroControl& characterControl() { return characterHero; }
     // The main row's three knobs, laid out by plugkit's HeroRow on staple::mainPanel's columns.
     staple::HeroRow& mainRow() { return heroRow; }
+    // Hysteresis, on Threshold's ring.
+    staple::RangeRing& hysteresisRing() { return *hysteresis; }
     // The knob on the host parameter with this ID: Gate Threshold's, Gate Range's and Gate Character's are the main
     // row's.
     staple::Knob& knob (const juce::String& parameterId);
@@ -203,7 +209,9 @@ private:
     std::vector<std::unique_ptr<LabelledKnob>> knobs;
     LabelledKnob *attackKnob = nullptr, *holdKnob = nullptr, *releaseKnob = nullptr;
     LabelledKnob *highPassKnob = nullptr, *lowPassKnob = nullptr;
-    LabelledKnob *ratioKnob = nullptr, *kneeKnob = nullptr, *hysteresisKnob = nullptr, *lookaheadKnob = nullptr;
+    LabelledKnob *ratioKnob = nullptr, *kneeKnob = nullptr, *lookaheadKnob = nullptr;
+    std::unique_ptr<staple::RangeRing> hysteresis;
+    std::unique_ptr<juce::SliderParameterAttachment> hysteresisAttachment;
     // The advanced row as last laid out, to tell when a restored session opens or closes it.
     bool expandedShown = false;
 };
