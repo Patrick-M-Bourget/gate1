@@ -2,9 +2,6 @@
 
 #include "Parameters.h"
 #include "plugkit/ui/staple/Help.h"
-#include "plugkit/ui/staple/Tokens.h"
-
-#include <algorithm>
 
 namespace gate1
 {
@@ -29,71 +26,32 @@ plugkit::ui::OutputPopover::Options outputPopoverOptions()
     options.autoGainTooltip = "Auto Gain: brings the output back to the input's loudness, so you hear the gating without a level change";
     return options;
 }
+
+plugkit::ui::PluginFooter::Config footerConfig (PluginProcessor& p)
+{
+    plugkit::ui::PluginFooter::Config config;
+    config.globalBypassId = parameters::globalBypassId;
+    config.outputGainId = parameters::outputGainId;
+    // Output Gain, plus Auto Gain's correction while it is on, as eq1's readout shows its estimate.
+    config.read = [&p] {
+        const auto settings = p.heldSettings();
+        return plugkit::ui::PluginFooter::Reading { settings.output.gainDb + (settings.autoGain ? p.autoGainDb() : 0.0), settings.globalBypass };
+    };
+    config.popover = outputPopoverOptions();
+    return config;
+}
 } // namespace
 
 Footer::Footer (PluginProcessor& p)
-    : plugkit::ui::EditorTick::Client (static_cast<juce::Component&> (*this)),
-      processor (p),
-      bypass (p.parameterState(), parameters::globalBypassId),
+    : PluginFooter (p, p.parameterState(), p.session(), footerConfig (p)),
       source (*p.parameterState().getParameter (parameters::sourceId), p.session().editHistory(), "Source", sourceChipConfig (p)),
-      key (*p.parameterState().getParameter (parameters::detectionSourceId), p.session().editHistory(), "Key"),
-      popover (p, p.parameterState(), outputPopoverOptions()),
-      uiScale (p.session())
+      key (*p.parameterState().getParameter (parameters::detectionSourceId), p.session().editHistory(), "Key")
 {
-    setName ("Footer");
-    bypass.onChange = [this] (bool) {
-        tick (0.0);
-        resized();
-    };
-    output.makeDraggable();
-    outputGainAttachment = std::make_unique<juce::SliderParameterAttachment> (
-        *p.parameterState().getParameter (parameters::outputGainId), output.outputGain());
-    output.outputGain().onValueChange = [this] { tick (0.0); };
-    popover.attachTo (output, *this);
     staple::setHelp (source, "What you're gating: Drums, Vocals, Guitar or Bass. Sets the timing Character moves through.", "Source");
     staple::setHelp (key, "Listen to this track, or to a sidechain from your DAW.", "Key");
-    int order = 0;
-    for (juce::Component* child : { static_cast<juce::Component*> (&bypass), static_cast<juce::Component*> (&source),
-                                    static_cast<juce::Component*> (&key), static_cast<juce::Component*> (&advancedToggle), static_cast<juce::Component*> (&output),
-                                    static_cast<juce::Component*> (&uiScale) })
-    {
-        addAndMakeVisible (*child);
-        child->setExplicitFocusOrder (++order);
-    }
-    tick (0.0);
-}
-
-void Footer::tick (double)
-{
-    const auto settings = processor.heldSettings();
-    // Output Gain, plus Auto Gain's correction while it is on, as eq1's readout shows its estimate.
-    const auto text = plugkit::ui::outputReadoutText (settings.output.gainDb + (settings.autoGain ? processor.autoGainDb() : 0.0),
-                                                      plugkit::ui::outputGainSilentDb);
-    if (output.getButtonText() != text)
-    {
-        output.setButtonText (text);
-        resized();
-    }
-    output.setNotApplied (settings.globalBypass);
-}
-
-void Footer::resized()
-{
-    namespace footer = staple::tokens::footer;
-    auto row = getLocalBounds().reduced (footer::inset, 0);
-    row = row.withSizeKeepingCentre (row.getWidth(), footer::itemHeight);
-    // Global Bypass, then the Source and Key selectors, which move over while "Bypassed" shows.
-    bypass.setBounds (row.removeFromLeft (bypass.getIdealWidth()));
-    row.removeFromLeft (footer::gap);
-    source.setBounds (row.removeFromLeft (source.getIdealWidth()));
-    row.removeFromLeft (footer::gap);
-    key.setBounds (row.removeFromLeft (key.getIdealWidth()));
-    // From the right: UI Scale, the Output readout, then Advanced, first of the right-hand side.
-    uiScale.setBounds (row.removeFromRight (footer::itemHeight));
-    row.removeFromRight (footer::gap);
-    output.setBounds (row.removeFromRight (std::max (footer::outputWidth, output.getIdealWidth())));
-    row.removeFromRight (footer::gap);
-    advancedToggle.setBounds (row.removeFromRight (advancedToggle.getIdealWidth()));
+    addLeft (source);
+    addLeft (key);
+    addRight (advancedToggle);
 }
 
 PluginEditor::PluginEditor (PluginProcessor& p)

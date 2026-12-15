@@ -34,21 +34,6 @@ void migrate (juce::ValueTree& state)
     }
 }
 
-// The Factory Presets the plugin bundles (presets/factory), each named by its file's name without the extension.
-std::vector<plugkit::ui::PresetLibrary::FactoryPresetData> factoryPresets (const juce::String& fileExtension)
-{
-    std::vector<plugkit::ui::PresetLibrary::FactoryPresetData> presets;
-    for (int i = 0; i < FactoryPresets::namedResourceListSize; ++i)
-    {
-        int size = 0;
-        const auto* data = FactoryPresets::getNamedResource (FactoryPresets::namedResourceList[i], size);
-        presets.push_back ({ juce::String::fromUTF8 (FactoryPresets::originalFilenames[i]).upToLastOccurrenceOf (fileExtension, false, false),
-                             data,
-                             size });
-    }
-    return presets;
-}
-
 plugkit::ui::Session::Config sessionConfig (juce::File userSettingsFile, juce::File presetFolder)
 {
     plugkit::ui::Session::Config config;
@@ -56,7 +41,10 @@ plugkit::ui::Session::Config sessionConfig (juce::File userSettingsFile, juce::F
     // The root type is the saved state's, gate1. The extension and the type are permanent once released: a Preset
     // file keeps both.
     config.presetFileExtension = ".gate1preset";
-    config.factoryPresets = factoryPresets (config.presetFileExtension);
+    // The Factory Presets the plugin bundles (presets/factory), each named by its file's name without the extension.
+    config.factoryPresets = plugkit::ui::PresetLibrary::bundledFactoryPresets (
+        { FactoryPresets::namedResourceListSize, FactoryPresets::namedResourceList, FactoryPresets::originalFilenames, FactoryPresets::getNamedResource },
+        config.presetFileExtension);
     config.stateVersion = PluginProcessor::stateVersion;
     config.migrate = migrate;
     config.window = PluginProcessor::window;
