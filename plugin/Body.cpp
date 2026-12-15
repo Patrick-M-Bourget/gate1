@@ -156,6 +156,9 @@ Body::Body (PluginProcessor& p)
         line->setAccessible (false);
         line->setWantsKeyboardFocus (false);
     }
+    staple::setHelp (threshold, "Drag up or down. Sound under this line is turned down; higher gates more.", "Gate Threshold");
+    staple::setHelp (depth, "Drag down for deeper gaps between hits; full depth is silence.", "Depth");
+    staple::setHelp (close, "Drag down so the gate closes further under the threshold and doesn't chatter.", "Hysteresis");
 
     // The main row's knobs carry their parameters' names, as the advanced row's do, so a screen reader and a test find
     // them by it.
