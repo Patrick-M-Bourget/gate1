@@ -50,6 +50,7 @@ Footer::Footer (PluginProcessor& p)
         *p.parameterState().getParameter (parameters::outputGainId), output.outputGain());
     output.outputGain().onValueChange = [this] { tick (0.0); };
     popover.attachTo (output, *this);
+    staple::setHelp (source, "What you're gating: Drums, Vocals, Guitar or Bass. Sets the timing Character moves through.", "Source");
     staple::setHelp (key, "Listen to this track, or to a sidechain from your DAW.", "Key");
     int order = 0;
     for (juce::Component* child : { static_cast<juce::Component*> (&bypass), static_cast<juce::Component*> (&source),

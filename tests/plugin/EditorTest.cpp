@@ -246,3 +246,10 @@ TEST_CASE ("A trim multiplies its time by up to four either way, inside the time
     CHECK (juce::exactlyEqual (gate1::trimFor (100.0, 10000.0), gate1::trimHigh));
     CHECK (juce::exactlyEqual (gate1::trimFor (100.0, 1.0), gate1::trimLow));
 }
+
+TEST_CASE ("Every control says what it does in the help strip, hidden panels' too")
+{
+    Editor host;
+    INFO (staple::describeControlsWithoutHelp (*host.editor, true));
+    CHECK (staple::controlsWithoutHelp (*host.editor, true).empty());
+}
