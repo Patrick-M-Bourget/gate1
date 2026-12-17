@@ -1,4 +1,5 @@
 #include "Body.h"
+#include "plugkit/ui/GateControls.h"
 
 #include "Parameters.h"
 #include "plugkit/ui/TimeEffectView.h"
@@ -47,11 +48,6 @@ juce::String timeText (double ms)
     return valueText::time (ms, ms < 0.95 ? valueText::TimeDecimals { .belowTenMs = 2 } : valueText::TimeDecimals {});
 }
 
-juce::String characterText (double c)
-{
-    return c < 0.2 ? "Tight" : c < 0.4 ? "Fairly tight" : c < 0.6 ? "Balanced" : c < 0.8 ? "Fairly natural" : "Natural";
-}
-
 // ---- The Timing inset's parts -----------------------------------------------------------------------------------
 
 namespace
@@ -64,14 +60,8 @@ const std::array<juce::NormalisableRange<double>, 3>& timeTravel()
 {
     namespace ranges = parameterRanges;
     static const std::array<juce::NormalisableRange<double>, 3> travel = [] {
-        juce::NormalisableRange<double> hold { ranges::hold.low, ranges::hold.high };
-        hold.setSkewForCentre (50.0);
-        const auto logOf = [] (ParameterRange range) {
-            return juce::NormalisableRange<double> { range.low, range.high,
-                                                     [] (double start, double end, double share) { return start * std::pow (end / start, share); },
-                                                     [] (double start, double end, double value) { return std::log (value / start) / std::log (end / start); } };
-        };
-        return std::array { logOf (ranges::attack), hold, logOf (ranges::release) };
+        return plugkit::ui::gate::timingTravel (ranges::attack.low, ranges::attack.high, ranges::hold.high,
+                                                ranges::release.low, ranges::release.high);
     }();
     return travel;
 }
@@ -129,8 +119,8 @@ Body::Body (PluginProcessor& p)
       gateMode (parameter (ids::gateModeId)),
       keyFilterSlope (parameter (ids::keyFilterSlopeId)),
       thresholdHero ("Threshold", "The gate opens when the sound gets louder than this.", staple::tokens::knob::gain),
-      depthHero ("Depth", "How far the gaps between hits drop. Full depth is silence.", staple::tokens::knob::gain),
-      characterHero ("Character", "How fast it opens and closes, from Tight to Natural, for the Source you picked.", staple::tokens::knob::gain),
+      depthHero ("Depth", "How far the gaps between hits drop. Full depth is silence.", staple::tokens::knob::frequency),
+      characterHero ("Character", "How fast it opens and closes, from Tight to Natural, for the Source you picked.", staple::tokens::knob::q),
       thresholdAttachment (parameter (ids::thresholdId), thresholdHero.knob()),
       depthAttachment (parameter (ids::rangeId), depthHero.knob()),
       characterAttachment (parameter (ids::characterId), characterHero.knob())
@@ -146,9 +136,6 @@ Body::Body (PluginProcessor& p)
                                 static_cast<juce::Component*> (&keyFilterSlope),
                                 static_cast<juce::Component*> (&heroRow) })
         addAndMakeVisible (*c);
-    // The main row is plugkit's HeroRow (no slide-out panels in gate1 yet), so the slab is as wide as its three knobs.
-    for (auto* hero : { &thresholdHero, &depthHero, &characterHero })
-        heroRow.add (*hero);
     // The lines on the graph are the knobs' controls again, so a screen reader and Tab skip them, as they always have.
     for (plugkit::ui::KeyboardSlider* line : { static_cast<plugkit::ui::KeyboardSlider*> (&threshold), static_cast<plugkit::ui::KeyboardSlider*> (&depth),
                                                static_cast<plugkit::ui::KeyboardSlider*> (&close) })
@@ -172,8 +159,7 @@ Body::Body (PluginProcessor& p)
     character.setName ("Gate Character");
     character.setTitle ("Gate Character");
     character.setDoubleClickReturnValue (true, defaultCharacter);
-    character.textFromValueFunction = [] (double v) { return characterText (v); };
-    characterHero.setEnds ("Tight", "Natural");
+    gateMode.setRefined (true);
 
     // The Timing trims: each knob sits in the middle with no trim and reads the time the Gate uses.
     attackKnob = &addKnob (ids::attackTrimId, "Attack");
@@ -209,15 +195,8 @@ Body::Body (PluginProcessor& p)
     // Hysteresis on Threshold's ring, hanging below its pointer.
     hysteresis = std::make_unique<staple::RangeRing> (thresholdHero.knob(), parameter (ids::hysteresisId).getName (64));
     hysteresisAttachment = std::make_unique<juce::SliderParameterAttachment> (parameter (ids::hysteresisId), *hysteresis);
-    hysteresis->describe (parameter (ids::hysteresisId));
-    hysteresis->textFromValueFunction = [] (double plain) { return readoutText (ids::hysteresisId, plain); };
-    hysteresis->spokenValue = hysteresis->textFromValueFunction;
-    hysteresis->setDoubleClickReturnValue (true, parameter (ids::hysteresisId).convertFrom0to1 (parameter (ids::hysteresisId).getDefaultValue()));
-    hysteresis->setPlacement (staple::RangeRing::Placement::belowValue);
-    hysteresis->setLane (staple::ParameterRing::lane, staple::ParameterRing::offset);
-    hysteresis->setActive (true);
-    thresholdHero.addRing (*hysteresis);
-    staple::setHelp (*hysteresis, "Hysteresis, on Threshold's ring and the dashed line under Threshold on the graph: it closes this far under the threshold, so it doesn't chatter.", "Hysteresis");
+    plugkit::ui::gate::configureRow (heroRow, characterHero, thresholdHero, depthHero, *hysteresis, parameter (ids::hysteresisId));
+    plugkit::ui::gate::linkGuides (thresholdHero.knob(), depthHero.knob(), threshold, close, depth);
     lookaheadKnob->setHint ("Opens a little early so the first hit isn't cut. Adds latency.");
 
     for (auto* button : { &keyHighPass, &keyLowPass, &keyListen, &lookaheadOn })
@@ -330,7 +309,7 @@ void Body::tick (double)
     // The main row's readings.
     thresholdHero.setValueText (readoutText (ids::thresholdId, settings.thresholdDb));
     depthHero.setValueText (readoutText (ids::rangeId, settings.rangeDb));
-    characterHero.setValueText (characterText (processor.heldCharacter()));
+    characterHero.setValueText (plugkit::ui::gate::characterText (processor.heldCharacter()));
 
     // Dim what does nothing now: Gate Ratio and Gate Knee (its ring) in Duck, a filter or Lookahead switched off.
     const auto dim = [] (LabelledKnob* k, bool live) {
@@ -373,7 +352,7 @@ void Body::resized()
     const int smallRow = attackKnob->idealHeight();
     const int column = layout::controlColumn, groupGap = layout::groupGap, gap = layout::gap;
 
-    // The main row: Threshold, Depth and Character, on plugkit's main panel row with no side controls. The slab around
+    // The main row: Character, Threshold and Depth, on plugkit's main panel row with no side controls. The slab around
     // it is staple::mainPanel::slabWidth wide, the content inside its side padding this.
     const int heroes = heroRow.idealWidth();
     const int mainWidth = staple::mainPanel::slabWidth (0, heroes, 0) - 2 * ControlSlab::paddingSide;
