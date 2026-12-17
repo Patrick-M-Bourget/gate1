@@ -1,4 +1,4 @@
-// The editor's body: Threshold, Depth and Character up front, the controls on every host parameter, the Gate Mode and
+// The editor's body: Character, Threshold and Depth up front, the controls on every host parameter, the Gate Mode and
 // Detection Source switches, the Gate Threshold line, the Depth handle and the Timing inset on the graph, Character
 // moving Gate Attack, Gate Hold and Gate Release together, Gate Ratio and Gate Knee dimmed in Duck, the advanced row,
 // Key Listen, the Gate's state in the graph's corner, and the meters and graph following what the Gate does (the
@@ -88,7 +88,7 @@ void closeFast (Editor& host)
 
 } // namespace
 
-TEST_CASE ("Up front: Threshold, Depth and Character on the slab, Gate Mode and the Timing inset on the graph; the rest waits in the advanced row")
+TEST_CASE ("Up front: Character, Threshold and Depth on the slab, Gate Mode and the Timing inset on the graph; the rest waits in the advanced row")
 {
     Editor host;
     auto& body = bodyOf (host);
@@ -287,8 +287,14 @@ TEST_CASE ("The slab has no side column: closed it floats centred around the mai
     auto& body = bodyOf (host);
     auto& slab = body.controlSlab();
     const auto inBody = [&body] (juce::Component& c) { return body.getLocalArea (&c, c.getLocalBounds()); };
-    const auto heroesArea = [&] { return inBody (body.thresholdControl()).getUnion (inBody (body.characterControl())); };
+    const auto heroesArea = [&] { return inBody (body.characterControl()).getUnion (inBody (body.depthControl())); };
     const auto heroes = heroesArea();
+    CHECK (inBody (body.characterControl()).getRight() <= inBody (body.thresholdControl()).getX());
+    CHECK (inBody (body.thresholdControl()).getRight() <= inBody (body.depthControl()).getX());
+    CHECK (inBody (body.thresholdControl()).getCentreX() == heroes.getCentreX());
+    CHECK (body.thresholdControl().knob().paintFaceContent != nullptr);
+    CHECK (body.characterControl().getExplicitFocusOrder() < body.thresholdControl().getExplicitFocusOrder());
+    CHECK (body.thresholdControl().getExplicitFocusOrder() < body.depthControl().getExplicitFocusOrder());
     // Closed: centred under the graph, exactly plugkit's main panel slab for three knobs (staple::mainPanel), and the
     // three knobs centred on it with nothing else beside them.
     CHECK (std::abs (slab.getBounds().getCentreX() - body.getLocalBounds().getCentreX()) <= 1);
@@ -454,11 +460,11 @@ TEST_CASE ("Every control says what it does in the help strip, and its buttons p
     body.setExpanded (true);
     host.settle();
     const auto helpOf = [&body] (juce::Component& c) { return staple::helpAt (&c, &body); };
-    CHECK (helpOf (body.thresholdControl().knob()).text == "The gate opens when the sound gets louder than this.");
-    CHECK (helpOf (body.depthControl().knob()).text == "How far the gaps between hits drop. Full depth is silence.");
-    CHECK (helpOf (body.characterControl().knob()).text.startsWith ("How fast it opens and closes"));
+    CHECK (helpOf (body.thresholdControl().knob()).text == "Set the opening level. Drag the outer ring to adjust hysteresis.");
+    CHECK (helpOf (body.depthControl().knob()).text == "Set the maximum attenuation in Gate or Duck mode.");
+    CHECK (helpOf (body.characterControl().knob()).text.startsWith ("Move Attack, Hold and Release"));
     CHECK (helpOf (body.knob (ids::attackTrimId)).text == "Nudges the attack faster or slower from where Character sets it.");
-    CHECK (helpOf (body.hysteresisRing()).text.endsWith ("it closes this far under the threshold, so it doesn't chatter."));
+    CHECK (helpOf (body.hysteresisRing()).text.endsWith ("below Threshold the signal must fall to close the gate."));
     CHECK (helpOf (body.knob (ids::lookaheadId)).text.endsWith ("Adds latency."));
     CHECK (helpOf (body.keyListenButton()).text == "Hear what the gate is listening to.");
     CHECK (helpOf (body.gateModeSwitch()).text.startsWith ("Gate cuts the gaps."));
@@ -613,7 +619,7 @@ TEST_CASE ("Character moves Gate Attack, Gate Hold and Gate Release together alo
     CHECK (body.characterControl().valueText() == "Tight");
     CHECK_THAT (character.getValue(), WithinAbs (0.0, 1.0e-6));
     CHECK_THAT (host.processor.heldSettings().holdMs, WithinAbs (gate1::timingAt (gate1::Source::drums, 0.0).holdMs * 4.0, 1.0e-6));
-    CHECK (body.characterControl().hintText().startsWith ("How fast it opens and closes"));
+    CHECK (body.characterControl().hintText().startsWith ("Move Attack, Hold and Release"));
 
     // A host moving Gate Character moves the knob.
     host.set (ids::characterId, 0.72f);
@@ -760,6 +766,14 @@ TEST_CASE ("Hysteresis is on Threshold's ring, hanging below its pointer, and se
     auto& ring = body.hysteresisRing();
     CHECK (ring.isShowing());
     CHECK (ring.getTitle() == "Hysteresis");
+    auto& dial = body.thresholdControl().knob();
+    const auto lane = dial.getFaceCentre().translated (0, -dial.getFaceRadius() - staple::ParameterRing::offset);
+    const auto edge = harness::mouseEvent (dial, lane, {}, lane);
+    dial.mouseEnter (edge);
+    CHECK (body.closeLine().controlHighlighted);
+    CHECK_FALSE (body.thresholdLine().controlHighlighted);
+    dial.mouseExit (edge);
+    CHECK_FALSE (body.closeLine().controlHighlighted);
     CHECK (ring.getPlacement() == staple::RangeRing::Placement::belowValue);
     CHECK (ring.getBounds() == body.thresholdControl().knob().getBounds());
     CHECK (body.thresholdControl().knob().getExplicitFocusOrder() < ring.getExplicitFocusOrder());
