@@ -56,13 +56,13 @@ TEST_CASE ("The Output readout reads Output Gain, and greys out under Global Byp
     CHECK (output.isNotApplied());
 }
 
-TEST_CASE ("The footer is laid out as every plugin's: Global Bypass, the Source and Key selectors, then Advanced, the Output readout and UI Scale")
+TEST_CASE ("The footer is laid out as every plugin's: the Source and Key selectors, then Advanced, the Output readout and UI Scale")
 {
     namespace footer = staple::tokens::footer;
     Editor host;
     auto& editor = dynamic_cast<gate1::PluginEditor&> (*host.editor);
     auto& bar = editor.footer();
-    for (juce::Component* c : { static_cast<juce::Component*> (&bar.globalBypass()), static_cast<juce::Component*> (&bar.sourceSelector()),
+    for (juce::Component* c : { static_cast<juce::Component*> (&bar.sourceSelector()),
                                 static_cast<juce::Component*> (&bar.keySelector()), static_cast<juce::Component*> (&bar.advanced()), static_cast<juce::Component*> (&bar.outputReadout()),
                                 static_cast<juce::Component*> (&bar.uiScaleMenu()) })
     {
@@ -71,9 +71,7 @@ TEST_CASE ("The footer is laid out as every plugin's: Global Bypass, the Source 
         CHECK (bar.getLocalBounds().contains (c->getBounds()));
         CHECK (c->getHeight() == footer::itemHeight);
     }
-    // Global Bypass at the far left, the Source selector footer::gap after it.
-    CHECK (bar.globalBypass().getX() == footer::inset);
-    CHECK (bar.sourceSelector().getX() == bar.globalBypass().getRight() + footer::gap);
+    CHECK (bar.sourceSelector().getX() == footer::inset);
     // On the right: Advanced first, then the Output readout, then UI Scale at the far right.
     CHECK (bar.advanced().getRight() + footer::gap == bar.outputReadout().getX());
     CHECK (bar.outputReadout().getRight() + footer::gap == bar.uiScaleMenu().getX());
@@ -81,7 +79,7 @@ TEST_CASE ("The footer is laid out as every plugin's: Global Bypass, the Source 
     // Key right after Source.
     CHECK (bar.keySelector().getX() == bar.sourceSelector().getRight() + footer::gap);
     CHECK (bar.keySelector().getRight() < bar.advanced().getX());
-    // Tab: Bypass, Source, Key, Advanced.
+    // Tab: Source, Key, Advanced.
     CHECK (bar.sourceSelector().getExplicitFocusOrder() < bar.keySelector().getExplicitFocusOrder());
     CHECK (bar.keySelector().getExplicitFocusOrder() < bar.advanced().getExplicitFocusOrder());
 }
@@ -112,24 +110,22 @@ TEST_CASE ("The footer's Key selector picks where the gate listens, one undo ste
     CHECK (chip.getButtonText() == "External");
 }
 
-TEST_CASE ("The footer's power button switches Global Bypass, and \"Bypassed\" shows beside it while it is on")
+TEST_CASE ("The header's power button switches Global Bypass, without moving the footer")
 {
     Editor host;
     auto& editor = dynamic_cast<gate1::PluginEditor&> (*host.editor);
     auto& bar = editor.footer();
-    CHECK (bar.globalBypass().button().getTitle() == "Global Bypass");
-    CHECK_FALSE (bar.globalBypass().isBypassedLabelShown());
+    CHECK (editor.header().globalBypass().button().getTitle() == "Global Bypass");
+    CHECK_FALSE (editor.header().globalBypass().isBypassed());
     const int sourceX = bar.sourceSelector().getX();
-    auto& power = bar.globalBypass().button();
+    auto& power = editor.header().globalBypass().button();
     const auto at = power.getLocalBounds().toFloat().getCentre();
     power.mouseDown (harness::mouseEvent (power, at, juce::ModifierKeys::leftButtonModifier, at));
     power.mouseUp (harness::mouseEvent (power, at, {}, at));
-    host.settleUntil ([&] { return host.value (gate1::parameters::globalBypassId) > 0.5f && bar.globalBypass().isBypassedLabelShown(); });
+    host.settleUntil ([&] { return host.value (gate1::parameters::globalBypassId) > 0.5f && editor.header().globalBypass().isBypassed(); });
     CHECK (host.value (gate1::parameters::globalBypassId) > 0.5f);
-    CHECK (bar.globalBypass().isBypassedLabelShown());
-    // The Source selector moves over to make room for "Bypassed".
-    CHECK (bar.sourceSelector().getX() > sourceX);
-    CHECK (bar.sourceSelector().getX() == bar.globalBypass().getRight() + staple::tokens::footer::gap);
+    CHECK (editor.header().globalBypass().isBypassed());
+    CHECK (bar.sourceSelector().getX() == sourceX);
 }
 
 TEST_CASE ("Cmd-B toggles Global Bypass, as one undo step")
