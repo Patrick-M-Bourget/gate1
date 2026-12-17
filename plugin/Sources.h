@@ -11,62 +11,25 @@
 
 #include <juce_core/juce_core.h>
 
-#include <array>
+#include "plugkit/GateSource.h"
 
 namespace gate1
 {
 
-enum class Source
-{
-    drums,
-    vocals,
-    guitar,
-    bass,
-};
+using plugkit::gateSource::Source;
+using plugkit::gateSource::Timing;
+using plugkit::gateSource::Knot;
+using plugkit::gateSource::SourceSettings;
+using plugkit::gateSource::sourceCount;
+using plugkit::gateSource::maxKnots;
+using plugkit::gateSource::settingsOf;
+using plugkit::gateSource::timingAt;
 
-inline constexpr int sourceCount = 4;
-
-// The Sources' names, in their order, which sessions save by index: it never changes.
 juce::StringArray sourceNames();
-
-// Gate Attack, Gate Hold and Gate Release, in ms.
-struct Timing
-{
-    double attackMs = 0.0, holdMs = 0.0, releaseMs = 0.0;
-};
-
-// A point on a Source's Character path: where it sits (0 Tight, 1 Natural) and the timing there.
-struct Knot
-{
-    double character = 0.0;
-    Timing timing;
-};
-
-inline constexpr int maxKnots = 5;
-
-// What picking a Source writes, besides the Source itself, and its Character path.
-struct SourceSettings
-{
-    // The path's points, from Character 0 to Character 1, in order; Gate Attack, Gate Hold and Gate Release each move
-    // on a log scale between neighbours, and never back the other way.
-    std::array<Knot, maxKnots> knots {};
-    int knotCount = 0;
-    double ratio = 0.0; // infinite for a full gate
-    double kneeDb = 0.0;
-    double hysteresisDb = 0.0;
-    bool keyHighPassOn = false;
-    double keyHighPassHz = 100.0;
-    bool keyLowPassOn = false;
-    double keyLowPassHz = 10000.0;
-};
-
-const SourceSettings& settingsOf (Source source);
 
 // The middle of the Character path, where picking a Source leaves it.
 inline constexpr double defaultCharacter = 0.5;
 
-// The timing at character (0 Tight, 1 Natural) on source's path. Cheap enough for the audio thread.
-Timing timingAt (Source source, double character);
 
 // How far a trim moves its time: a trim of t multiplies it by trimBase^t, so -1 to +1 is a quarter to four times.
 inline constexpr double trimBase = 4.0;
