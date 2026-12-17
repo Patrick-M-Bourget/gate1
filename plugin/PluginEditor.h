@@ -12,8 +12,8 @@
 namespace gate1
 {
 
-// The footer along the editor's bottom, plugkit's footer row (PluginFooter), as every plugin's: at its far left Global Bypass
-// (plugkit-ui's FooterBypass), then the Gate Source selector, "Source" with "Drums" in its box (FooterSelector), opening
+// The footer along the editor's bottom, plugkit's footer row (PluginFooter), starting with
+// the Gate Source selector, "Source" with "Drums" in its box (FooterSelector), opening
 // a menu of the Sources, a pick writing that sound's starting settings (PluginProcessor::chooseSource) as one undo
 // step, then the Key selector, "Key" with "Internal" or "External": where the gate listens, this track or the DAW's
 // sidechain (a routing choice, so a footer dropdown as plugkit's main panel row rule has it); on its right Advanced (FooterAdvanced), which opens and closes the body's advanced row, then the Output

@@ -30,7 +30,6 @@ plugkit::ui::OutputPopover::Options outputPopoverOptions()
 plugkit::ui::PluginFooter::Config footerConfig (PluginProcessor& p)
 {
     plugkit::ui::PluginFooter::Config config;
-    config.globalBypassId = parameters::globalBypassId;
     config.outputGainId = parameters::outputGainId;
     // Output Gain, plus Auto Gain's correction while it is on, as eq1's readout shows its estimate.
     config.read = [&p] {
