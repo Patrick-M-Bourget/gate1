@@ -110,21 +110,21 @@ TEST_CASE ("The footer's Key selector picks where the gate listens, one undo ste
     CHECK (chip.getButtonText() == "External");
 }
 
-TEST_CASE ("The header's power button switches Global Bypass, and \"Bypassed\" shows beside it while it is on")
+TEST_CASE ("The header's power button switches Global Bypass, without moving the footer")
 {
     Editor host;
     auto& editor = dynamic_cast<gate1::PluginEditor&> (*host.editor);
     auto& bar = editor.footer();
     CHECK (editor.header().globalBypass().button().getTitle() == "Global Bypass");
-    CHECK_FALSE (editor.header().globalBypass().isBypassedLabelShown());
+    CHECK_FALSE (editor.header().globalBypass().isBypassed());
     const int sourceX = bar.sourceSelector().getX();
     auto& power = editor.header().globalBypass().button();
     const auto at = power.getLocalBounds().toFloat().getCentre();
     power.mouseDown (harness::mouseEvent (power, at, juce::ModifierKeys::leftButtonModifier, at));
     power.mouseUp (harness::mouseEvent (power, at, {}, at));
-    host.settleUntil ([&] { return host.value (gate1::parameters::globalBypassId) > 0.5f && editor.header().globalBypass().isBypassedLabelShown(); });
+    host.settleUntil ([&] { return host.value (gate1::parameters::globalBypassId) > 0.5f && editor.header().globalBypass().isBypassed(); });
     CHECK (host.value (gate1::parameters::globalBypassId) > 0.5f);
-    CHECK (editor.header().globalBypass().isBypassedLabelShown());
+    CHECK (editor.header().globalBypass().isBypassed());
     CHECK (bar.sourceSelector().getX() == sourceX);
 }
 
