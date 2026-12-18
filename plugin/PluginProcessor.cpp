@@ -16,10 +16,6 @@ namespace
 {
 
 const juce::Identifier versionProperty { "version" };
-// Whether the editor's advanced row is open, saved with the session (the view's, so in no Preset or A/B side).
-const juce::Identifier advancedProperty { "advanced" };
-const juce::String advancedOpen { "open" }, advancedClosed { "closed" };
-
 // Brings a saved state, or a Preset, from an older version up to stateVersion, one version at a time.
 void migrate (juce::ValueTree& state)
 {
@@ -129,7 +125,6 @@ juce::AudioProcessorEditor* PluginProcessor::createEditor()
 void PluginProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = sessionState.saved();
-    state.setProperty (advancedProperty, expandedView() ? advancedOpen : advancedClosed, nullptr);
     if (const auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -139,10 +134,9 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
     const auto xml = getXmlFromBinary (data, sizeInBytes);
     if (xml == nullptr || ! xml->hasTagName (parameters.state.getType()))
         return;
-    // A session saved before the advanced row was saved, or by a host that dropped it, opens closed.
-    sessionState.restore (juce::ValueTree::fromXml (*xml), [this] (juce::ValueTree& state) {
-        setExpandedView (state.getProperty (advancedProperty).toString() == advancedOpen);
-        state.removeProperty (advancedProperty, nullptr);
+    // Discard the retired view flag from older projects. Audio settings are unchanged.
+    sessionState.restore (juce::ValueTree::fromXml (*xml), [] (juce::ValueTree& state) {
+        state.removeProperty ("advanced", nullptr);
     });
     // The Clip Lights belong to the playing, not the session: a restored one starts with them out.
     clearClipLights();

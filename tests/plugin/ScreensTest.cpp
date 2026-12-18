@@ -1,4 +1,4 @@
-// The editor at its default size with the advanced row closed and open, drum-like hits playing so the graph and meters
+// The editor at its default size with and without key filtering, drum-like hits playing so the graph and meters
 // are alive: renders for checking the layout by eye. Hidden: run with GATE1_SCREENS set to a folder and the [.screens]
 // tag (plugkit's scripts/check.sh screens <folder>).
 
@@ -44,22 +44,20 @@ void playHits (Editor& host, double seconds)
 
 } // namespace
 
-TEST_CASE ("Snapshots: the editor with the advanced row closed and open, with hits playing", "[.screens]")
+TEST_CASE ("Snapshots: the editor with and without key filtering, with hits playing", "[.screens]")
 {
     Editor host;
     auto& editor = dynamic_cast<gate1::PluginEditor&> (*host.editor);
-    editor.body().setExpanded (false);
     host.settle();
     playHits (host, 3.0);
     host.settleAnimations();
-    harness::writeSnapshot (*host.editor, "after-closed", {}, 2.0f);
+    harness::writeSnapshot (*host.editor, "gate", {}, 2.0f);
 
-    editor.body().setExpanded (true);
+    host.set (gate1::parameters::keyHighPassOnId, 1.0f);
     host.settle();
     playHits (host, 1.2);
     host.settleAnimations();
-    harness::writeSnapshot (*host.editor, "after-advanced-open", {}, 2.0f);
-    editor.body().setExpanded (false);
+    harness::writeSnapshot (*host.editor, "key-filter", {}, 2.0f);
 
     // Hysteresis at 8 dB: the dashed close line under the Threshold line, at rest and hovered.
     host.set (gate1::parameters::hysteresisId, 8.0f);

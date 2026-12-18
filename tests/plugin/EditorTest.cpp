@@ -56,14 +56,14 @@ TEST_CASE ("The Output readout reads Output Gain, and greys out under Global Byp
     CHECK (output.isNotApplied());
 }
 
-TEST_CASE ("The footer is laid out as every plugin's: the Source and Key selectors, then Advanced, the Output readout and UI Scale")
+TEST_CASE ("The footer is laid out as every plugin's: the Source and Key selectors, then the Output readout and UI Scale")
 {
     namespace footer = staple::tokens::footer;
     Editor host;
     auto& editor = dynamic_cast<gate1::PluginEditor&> (*host.editor);
     auto& bar = editor.footer();
     for (juce::Component* c : { static_cast<juce::Component*> (&bar.sourceSelector()),
-                                static_cast<juce::Component*> (&bar.keySelector()), static_cast<juce::Component*> (&bar.advanced()), static_cast<juce::Component*> (&bar.outputReadout()),
+                                static_cast<juce::Component*> (&bar.keySelector()), static_cast<juce::Component*> (&bar.outputReadout()),
                                 static_cast<juce::Component*> (&bar.uiScaleMenu()) })
     {
         CAPTURE (c->getName());
@@ -72,16 +72,15 @@ TEST_CASE ("The footer is laid out as every plugin's: the Source and Key selecto
         CHECK (c->getHeight() == footer::itemHeight);
     }
     CHECK (bar.sourceSelector().getX() == footer::inset);
-    // On the right: Advanced first, then the Output readout, then UI Scale at the far right.
-    CHECK (bar.advanced().getRight() + footer::gap == bar.outputReadout().getX());
+    // On the right: the Output readout, then UI Scale at the far right.
     CHECK (bar.outputReadout().getRight() + footer::gap == bar.uiScaleMenu().getX());
     CHECK (bar.uiScaleMenu().getRight() == bar.getWidth() - footer::inset);
     // Key right after Source.
     CHECK (bar.keySelector().getX() == bar.sourceSelector().getRight() + footer::gap);
-    CHECK (bar.keySelector().getRight() < bar.advanced().getX());
-    // Tab: Source, Key, Advanced.
+    CHECK (bar.keySelector().getRight() < bar.outputReadout().getX());
+    // Tab: Source, Key, Output.
     CHECK (bar.sourceSelector().getExplicitFocusOrder() < bar.keySelector().getExplicitFocusOrder());
-    CHECK (bar.keySelector().getExplicitFocusOrder() < bar.advanced().getExplicitFocusOrder());
+    CHECK (bar.keySelector().getExplicitFocusOrder() < bar.outputReadout().getExplicitFocusOrder());
 }
 
 TEST_CASE ("The footer's Key selector picks where the gate listens, one undo step, and follows the host")
