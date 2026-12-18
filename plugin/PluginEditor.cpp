@@ -50,7 +50,6 @@ Footer::Footer (PluginProcessor& p)
     staple::setHelp (key, "Listen to this track, or to a sidechain from your DAW.", "Key");
     addLeft (source);
     addLeft (key);
-    addRight (advancedToggle);
 }
 
 PluginEditor::PluginEditor (PluginProcessor& p)
@@ -58,11 +57,6 @@ PluginEditor::PluginEditor (PluginProcessor& p)
 {
     content().addAndMakeVisible (bodyComponent);
     bodyComponent.setExplicitFocusOrder (firstFocusOrder);
-    // The footer's Advanced opens and closes the body's advanced row, and shows it open or closed as the body does,
-    // a restored session included.
-    footerComponent.advanced().onToggle = [this] (bool open) { bodyComponent.setExpanded (open); };
-    bodyComponent.onExpandedChange = [this] (bool open) { footerComponent.advanced().setOpen (open); };
-    footerComponent.advanced().setOpen (bodyComponent.isExpanded());
     footerComponent.uiScaleMenu().onPicked = [this] (int) { applyUiScale(); };
     open (footerComponent);
 }

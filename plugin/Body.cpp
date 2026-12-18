@@ -1,5 +1,6 @@
 #include "Body.h"
 #include "plugkit/ui/GateControls.h"
+#include "plugkit/ui/staple/controls/ParseValue.h"
 
 #include "Parameters.h"
 #include "plugkit/ui/TimeEffectView.h"
@@ -45,8 +46,7 @@ juce::String readoutText (const juce::String& id, double plain)
 
 juce::String timeText (double ms)
 {
-    // Gate Attack runs down to 0.01 ms, which a tenth of a millisecond would read as nothing.
-    return valueText::time (ms, ms < 0.95 ? valueText::TimeDecimals { .belowTenMs = 2 } : valueText::TimeDecimals {});
+    return plugkit::ui::gate::timeText (ms);
 }
 
 // ---- The Timing inset's parts -----------------------------------------------------------------------------------
@@ -67,6 +67,11 @@ const std::array<juce::NormalisableRange<double>, 3>& timeTravel()
     return travel;
 }
 
+double partTime (const auto& timing, size_t index)
+{
+    return index == 0 ? timing.attackMs : index == 1 ? timing.holdMs : timing.releaseMs;
+}
+
 // The Timing inset's parts: Attack, Hold and Release, each on its trim, placed by the time the Gate uses now (Character
 // plus the trim), a drag setting the trim that gives the time dragged to.
 std::vector<staple::EnvelopeInset::Part> timingParts (PluginProcessor& processor)
@@ -78,7 +83,7 @@ std::vector<staple::EnvelopeInset::Part> timingParts (PluginProcessor& processor
     {
         auto* trim = processor.parameterState().getParameter (trimIds[i]);
         jassert (trim != nullptr);
-        const auto timeOf = [i] (const auto& t) { return i == 0 ? t.attackMs : i == 1 ? t.holdMs : t.releaseMs; };
+        const auto timeOf = [i] (const auto& t) { return partTime (t, i); };
         parts.push_back ({ .name = timingNames[i],
                            .parameter = trim,
                            .kind = kinds[i],
@@ -98,13 +103,6 @@ std::vector<staple::EnvelopeInset::Part> timingParts (PluginProcessor& processor
 } // namespace
 
 // ---- Body -----------------------------------------------------------------------------------------------------
-
-namespace
-{
-constexpr float smallKnob = 46.0f;
-// The Key and Slope labels' height, over their switches: a small knob's name's.
-constexpr int keyLabelHeight = LabelledKnob::labelHeight;
-} // namespace
 
 Body::Body (PluginProcessor& p)
     : plugkit::ui::EditorTick::Client (static_cast<juce::Component&> (*this)),
@@ -148,8 +146,7 @@ Body::Body (PluginProcessor& p)
     staple::setHelp (depth, "Drag down for deeper gaps between hits; full depth is silence.", "Depth");
     staple::setHelp (close, "Drag down so the gate closes further under the threshold and doesn't chatter.", "Hysteresis");
 
-    // The main row's knobs carry their parameters' names, as the advanced row's do, so a screen reader and a test find
-    // them by it.
+    // Expose the host parameter names to assistive technology.
     for (auto [hero, id] : { std::pair { &thresholdHero, ids::thresholdId }, std::pair { &depthHero, ids::rangeId } })
     {
         const auto name = parameter (id).getName (64);
@@ -160,21 +157,25 @@ Body::Body (PluginProcessor& p)
     character.setName ("Gate Character");
     character.setTitle ("Gate Character");
     character.setDoubleClickReturnValue (true, defaultCharacter);
-    gateMode.setRefined (true);
-    keyFilterSlope.setRefined (true);
 
     // The Timing trims: each knob sits in the middle with no trim and reads the time the Gate uses.
     attackKnob = &addKnob (ids::attackTrimId, "Attack");
     holdKnob = &addKnob (ids::holdTrimId, "Hold");
     releaseKnob = &addKnob (ids::releaseTrimId, "Release");
-    attackKnob->text = [this] { return timeText (processor.heldSettings().attackMs); };
-    holdKnob->text = [this] { return timeText (processor.heldSettings().holdMs); };
-    releaseKnob->text = [this] { return timeText (processor.heldSettings().releaseMs); };
-    for (auto [k, what] : { std::pair { attackKnob, "attack" }, std::pair { holdKnob, "hold" }, std::pair { releaseKnob, "release" } })
+    const std::array times { attackKnob, holdKnob, releaseKnob };
+    for (size_t i = 0; i < times.size(); ++i)
     {
+        auto* k = times[i];
+        k->text = [this, i] { return timeText (partTime (processor.heldSettings(), i)); };
+        // Enter the displayed time just as if dragging the envelope handle. Host automation remains a trim.
+        k->knob().parseTypedValue = [this, i] (const juce::String& text) -> std::optional<double> {
+            const auto ms = staple::parseValue (text, "ms");
+            if (! ms || *ms < 0.0) return {};
+            return trimFor (partTime (processor.heldUntrimmedTiming(), i), *ms);
+        };
         k->knob().setBipolar (true);
         k->knob().setDoubleClickReturnValue (true, 0.0);
-        k->setHint (juce::String ("Nudges the ") + what + " faster or slower from where Character sets it.");
+        k->setHint ("Adjust the " + juce::String (timingNames[i]).toLowerCase() + " time relative to Character.");
     }
     highPassKnob = &addKnob (ids::keyHighPassId, "Low cut");
     lowPassKnob = &addKnob (ids::keyLowPassId, "High cut");
@@ -193,12 +194,6 @@ Body::Body (PluginProcessor& p)
     knee->textFromValueFunction = [] (double plain) { return readoutText (ids::kneeId, plain); };
     knee->spokenValue = knee->textFromValueFunction;
     staple::setHelp (*knee, "Knee, on Ratio's ring: softens the edge at the threshold.", "Knee");
-    ratioKnob->addAndMakeVisible (*knee);
-    plugkit::ui::gate::configureAdvanced (*attackKnob, *holdKnob, *releaseKnob, *highPassKnob, *lowPassKnob,
-                                          *ratioKnob, *knee, *lookaheadKnob);
-    // Reserve the ring's extra space without shifting its face or label.
-    for (auto& k : knobs)
-        k->setLabelGap (LabelledKnob::gap + (ratioKnob->knob().getIdealSize() - k->knob().getIdealSize()) / 2);
     // Hysteresis on Threshold's ring, hanging below its pointer.
     hysteresis = std::make_unique<staple::RangeRing> (thresholdHero.knob(), parameter (ids::hysteresisId).getName (64));
     hysteresisAttachment = std::make_unique<juce::SliderParameterAttachment> (parameter (ids::hysteresisId), *hysteresis);
@@ -220,23 +215,9 @@ Body::Body (PluginProcessor& p)
     keyListen.setToggleState (processor.keyListen(), juce::dontSendNotification);
     keyListen.onClick = [this] { processor.setKeyListen (keyListen.getToggleState()); };
 
-    // Tab goes as the eye does: Gate Mode, the main row left to right, then the advanced row (the footer's Advanced,
-    // which opens it, is the footer's).
-    int order = 0;
-    // The HeroRow orders its own knobs inside it, left to right.
-    for (juce::Component* c : { static_cast<juce::Component*> (&gateMode), static_cast<juce::Component*> (&heroRow),
-                                static_cast<juce::Component*> (&attackKnob->knob()),
-                                static_cast<juce::Component*> (&holdKnob->knob()), static_cast<juce::Component*> (&releaseKnob->knob()),
-                                static_cast<juce::Component*> (&keyHighPass), static_cast<juce::Component*> (&highPassKnob->knob()),
-                                static_cast<juce::Component*> (&keyLowPass), static_cast<juce::Component*> (&lowPassKnob->knob()),
-                                static_cast<juce::Component*> (&keyListen),
-                                static_cast<juce::Component*> (&keyFilterSlope),
-                                static_cast<juce::Component*> (&ratioKnob->knob()), static_cast<juce::Component*> (knee.get()),
-                                static_cast<juce::Component*> (&lookaheadOn),
-                                static_cast<juce::Component*> (&lookaheadKnob->knob()) })
-        c->setExplicitFocusOrder (++order);
-
-    setExpanded (processor.expandedView());
+    for (auto* label : { &timingTitle, &detectorTitle, &slopeUnit })
+        addAndMakeVisible (*label);
+    plugkit::ui::gate::configurePanel (panelControls());
     tick (0.0);
 }
 
@@ -259,13 +240,13 @@ juce::RangedAudioParameter& Body::parameter (const juce::String& id)
 
 LabelledKnob& Body::addKnob (const juce::String& parameterId, const juce::String& label)
 {
-    knobs.push_back (std::make_unique<LabelledKnob> (parameter (parameterId), label, smallKnob,
+    knobs.push_back (std::make_unique<LabelledKnob> (parameter (parameterId), label, plugkit::ui::gate::sideDiameter,
                                                      [parameterId] (double plain) { return readoutText (parameterId, plain); }));
     addAndMakeVisible (*knobs.back());
     return *knobs.back();
 }
 
-LabelledKnob& Body::advancedKnob (const juce::String& parameterId)
+LabelledKnob& Body::sideKnob (const juce::String& parameterId)
 {
     const auto name = parameter (parameterId).getName (64);
     for (auto& k : knobs)
@@ -283,33 +264,17 @@ staple::Knob& Body::knob (const juce::String& parameterId)
         return depthHero.knob();
     if (parameterId == ids::characterId)
         return characterHero.knob();
-    return advancedKnob (parameterId).knob();
+    return sideKnob (parameterId).knob();
 }
 
-bool Body::isExpanded() const { return processor.expandedView(); }
-
-void Body::setExpanded (bool expanded)
+plugkit::ui::gate::PanelControls Body::panelControls()
 {
-    processor.setExpandedView (expanded);
-    expandedShown = expanded;
-    for (juce::Component* c : { static_cast<juce::Component*> (&keyFilterSlope),
-                                static_cast<juce::Component*> (&keyHighPass), static_cast<juce::Component*> (&keyLowPass),
-                                static_cast<juce::Component*> (&keyListen),
-                                static_cast<juce::Component*> (&lookaheadOn) })
-        c->setVisible (expanded);
-    for (auto& k : knobs)
-        k->setVisible (expanded);
-    resized();
-    repaint();
-    if (onExpandedChange)
-        onExpandedChange (expanded);
+    return { slab, heroRow, gateMode, *attackKnob, *holdKnob, *releaseKnob, *lookaheadKnob, *ratioKnob, *highPassKnob,
+             *lowPassKnob, *knee, lookaheadOn, keyHighPass, keyLowPass, keyListen, keyFilterSlope, timingTitle, detectorTitle, slopeUnit };
 }
 
 void Body::tick (double)
 {
-    // A restored session can open or close the advanced row.
-    if (expandedShown != processor.expandedView())
-        setExpanded (processor.expandedView());
     const auto settings = processor.heldSettings();
     const bool gating = settings.gateMode == plugkit::dynamics::GateMode::Gate;
 
@@ -337,47 +302,12 @@ void Body::tick (double)
         keyListen.setToggleState (settings.keyListen, juce::dontSendNotification);
 }
 
-void Body::paintOverChildren (juce::Graphics& g)
-{
-    if (! isExpanded())
-        return;
-    // The advanced row's group captions.
-    g.setFont (staple::captionFont());
-    g.setColour (staple::LookAndFeel::accent (*this, colour::curveMain));
-    for (const auto& [name, r] : groups)
-        g.drawText (name.toUpperCase(), r.withHeight (layout::captionHeight), juce::Justification::centredLeft, false);
-    // Key Filter Slope's name on the knobs' names' line, as a knob's is under it (paintKnobName).
-    if (keyFilterSlope.isVisible())
-        staple::paintKnobName (g, { "Slope", true, staple::KnobName::Size::small, true }, juce::Rectangle<int> (keyFilterSlope.getX(), attackKnob->getY() + attackKnob->labelTop(), keyFilterSlope.getWidth(), keyLabelHeight));
-}
-
 void Body::resized()
 {
-    auto area = getLocalBounds();
-    const bool expanded = isExpanded();
-    const int mainHeight = heroRow.idealHeight();
-    const int smallRow = ratioKnob->idealHeight();
-    const int column = layout::controlColumn, groupGap = layout::groupGap, gap = layout::gap;
-
-    // The main row: Character, Threshold and Depth, on plugkit's main panel row with no side controls. The slab around
-    // it is staple::mainPanel::slabWidth wide, the content inside its side padding this.
-    const int heroes = heroRow.idealWidth();
-    const int mainWidth = staple::mainPanel::slabWidth (0, heroes, 0) - 2 * ControlSlab::paddingSide;
-    // The advanced row's groups at their natural widths: Timing; Key filter (Low cut, High cut, Listen, then the Slope
-    // switch); Detection. Where the gate listens (Key) is the footer's.
-    const int switchColumn = keyFilterSlope.idealWidth();
-    const int timingWidth = 3 * column;
-    const int keyWidth = 2 * (buttonSize + column) + buttonSize + gap + switchColumn;
-    const int detectionWidth = column + buttonSize + column;
-    const std::vector<int> groupWidths { timingWidth, keyWidth, detectionWidth };
-    const int advancedWidth = timingWidth + keyWidth + detectionWidth + 2 * groupGap;
-    // eq1's floating shape (plugkit's standard): the slab floats centred around the main row, never the window's width;
-    // open, it grows up over the graph and only as much wider as the advanced row needs.
-    // Grown by whole pixels each side, so the main row, centred in it, stays exactly where it was.
-    const int contentWidth = expanded ? mainWidth + 2 * ((std::max (mainWidth, advancedWidth) - mainWidth + 1) / 2) : mainWidth;
-    const int advancedHeight = expanded ? layout::captionHeight + smallRow + layout::advancedGap : 0;
-    const auto slabBounds = ControlSlab::floatingBounds (area, contentWidth, advancedHeight + mainHeight);
-    slab.setBounds (slabBounds);
+    const auto area = getLocalBounds();
+    plugkit::ui::gate::layOutPanel (panelControls(), area);
+    const auto slabBounds = slab.getBounds();
+    constexpr int gap = layout::gap;
 
     // The graph and its meters above, running down behind the bell into the graph's fading lower edge.
     auto top = area.withBottom (ControlSlab::displayBottom (slabBounds));
@@ -397,82 +327,12 @@ void Body::resized()
     threshold.setBounds (top);
     depth.setBounds (top);
     close.setBounds (top);
-    // Gate Mode, chosen once per use, in the graph's top-left corner, and the Timing
-    // inset under it, at a time effect's View Switch's inset (TimeEffectView's switchLeft and switchTop).
     using plugkit::ui::TimeEffectView;
-    gateMode.setBounds (top.getX() + TimeEffectView::switchLeft, top.getY() + TimeEffectView::switchTop, gateMode.idealWidth(),
-                        SegmentedSwitch::height);
-    timing.setBounds (gateMode.getX(), gateMode.getBottom() + 10, timing.idealWidth(), staple::EnvelopeInset::height);
+    timing.setBounds (top.getX() + TimeEffectView::switchLeft, top.getY() + TimeEffectView::switchTop,
+                      timing.idealWidth(), staple::EnvelopeInset::height);
     threshold.keepPillClearOf (threshold.getLocalArea (this, timing.getBounds()).toFloat());
     // The Depth floor stays clear of the graph's faded lower edge and the slab's bell.
     depth.keepFloorAbove (depthFloorFromBottom);
-
-    auto content = ControlSlab::contentArea (slabBounds);
-    std::vector<juce::Rectangle<int>> dividers;
-    const auto toSlab = [&slabBounds] (juce::Rectangle<int> r) { return r - slabBounds.getPosition(); };
-    groups.clear();
-
-    if (expanded)
-    {
-        auto advanced = content.removeFromTop (advancedHeight).withTrimmedBottom (layout::advancedGap);
-        // The groups keep their widths; the spare width goes equally between them and at the row's two ends.
-        if (advanced.getWidth() < advancedWidth)
-            advanced = advanced.withSizeKeepingCentre (advancedWidth, advanced.getHeight());
-        const auto lefts = staple::spreadEvenly (advanced.getWidth(), groupWidths, groupGap);
-        const auto captionArea = advanced.removeFromTop (layout::captionHeight);
-        auto row = advanced;
-        // A switch beside a knob lines up with the knob's face.
-        const int faceY = row.getY() + ratioKnob->knob().getIdealSize() / 2;
-        const auto place = [&row, column, faceY] (LabelledKnob* k) {
-            const auto slot = row.removeFromLeft (column);
-            k->setBounds (slot.getX(), faceY - k->knob().getIdealSize() / 2, column, k->idealHeight());
-        };
-        const auto placeButton = [&] (juce::Component& b) {
-            b.setBounds (juce::Rectangle<int> (buttonSize, buttonSize).withCentre ({ row.getX() + buttonSize / 2, faceY }));
-            row.removeFromLeft (buttonSize);
-        };
-        // Group i starts at its spread-out left edge, under its caption; a hairline divides it from the one before,
-        // midway across the space between them.
-        const auto group = [&] (size_t i, const juce::String& name) {
-            const int left = advanced.getX() + lefts[i];
-            if (i > 0)
-            {
-                const int x = (row.getX() + left) / 2;
-                dividers.push_back (toSlab ({ x, captionArea.getY(), 1, layout::captionHeight + row.getHeight() }));
-            }
-            row.setLeft (left);
-            groups.emplace_back (name, juce::Rectangle<int> (left, captionArea.getY(), groupWidths[i], layout::captionHeight));
-        };
-
-        group (0, "Timing");
-        for (auto* k : { attackKnob, holdKnob, releaseKnob })
-            place (k);
-        group (1, "Key filter");
-        placeButton (keyHighPass);
-        place (highPassKnob);
-        placeButton (keyLowPass);
-        place (lowPassKnob);
-        placeButton (keyListen);
-        row.removeFromLeft (gap);
-        // Key Filter Slope, centred on the knobs' faces, its name on their names' line (paintOverChildren).
-        keyFilterSlope.setBounds (juce::Rectangle<int> (switchColumn, SegmentedSwitch::height).withCentre ({ row.getX() + switchColumn / 2, faceY }));
-        row.removeFromLeft (switchColumn);
-        group (2, "Detection");
-        place (ratioKnob);
-        // Knee's ring lies over Ratio's knob, inside Ratio's own component, so it shows and hides with it.
-        knee->setBounds (ratioKnob->knob().getBounds());
-        placeButton (lookaheadOn);
-        place (lookaheadKnob);
-
-        // A hairline between the advanced row and the main row.
-        dividers.push_back (toSlab ({ content.getX(), content.getY() - layout::advancedGap / 2, content.getWidth(), 1 }));
-    }
-
-    // The main row, centred on the slab (plugkit's main panel row, no side controls).
-    const auto row = staple::mainPanel::layOut (content, 0, heroes, 0, heroRow.faceCentreY(), 0);
-    heroRow.setBounds (row.heroes.withHeight (mainHeight));
-
-    slab.setDividers (std::move (dividers));
 }
 
 } // namespace gate1

@@ -4,6 +4,7 @@
 #include "Sources.h"
 #include "gate1/Engine.h"
 #include "plugkit/ui/ClipLights.h"
+#include "plugkit/ui/GateControls.h"
 #include "plugkit/ui/LatencyReporter.h"
 #include "plugkit/ui/LevelHistory.h"
 #include "plugkit/ui/OutputLevelSource.h"
@@ -64,7 +65,7 @@ public:
     // Version 1 is the parameters' state with its version; version 2 adds A/B Compare.
     static constexpr int stateVersion = 2;
     // The window's logical size (as at 100% UI Scale), and its limits: at the minimum the header's groups fit.
-    static constexpr plugkit::ui::Session::Window window { { 1200, 760 }, { 960, 600 }, { 2560, 1600 } };
+    static constexpr plugkit::ui::Session::Window window { { plugkit::ui::gate::windowWidth, plugkit::ui::gate::windowHeight }, { plugkit::ui::gate::windowWidth, 600 }, { 2560, 1600 } };
 
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
@@ -104,12 +105,6 @@ public:
     // Auto Gain's correction now, in dB (Engine::autoGainDb). Any thread.
     double autoGainDb() const { return engine.autoGainDb(); }
 
-    // Whether the editor shows its advanced row (the footer's Advanced). Held here so it stays while the editor closes and
-    // opens again, and saved with the session as the view is: in no Preset or A/B side, and no undo step. A restored
-    // session sets it, from any thread; the editor follows it on its tick.
-    bool expandedView() const { return expanded.load(); }
-    void setExpandedView (bool on) { expanded.store (on); }
-
     // Picks a Gate Source: writes it and its starting settings (Sources.h), Gate Character at the middle of its path
     // and the timing trims at none, as one undo step inside gestures. Message thread.
     void chooseSource (Source source);
@@ -133,7 +128,6 @@ private:
     bool publishedSincePrepare = false;
     std::atomic<bool> heldKeyListen { false };
     plugkit::ui::ClipLights clipLights;
-    std::atomic<bool> expanded { false };
 
     // The latency of the Gate Lookahead switch the audio thread last played (gate1/Settings.h's latencySamples()),
     // posted from the audio thread and given to the host on the message thread: host automation moves the switch on

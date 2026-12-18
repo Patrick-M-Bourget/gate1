@@ -7,7 +7,7 @@
 // Each Source also gives Gate Character its path, from Tight (fast attack, short hold, short release: a snappy cut) to
 // Natural (slower, longer: a smooth fade). The path runs through every Factory Preset for that sound, so a Preset is a
 // point on the knob and loading it moves the knob there: Character always tells the truth. Gate Attack Trim, Gate Hold
-// Trim and Gate Release Trim then nudge each time up or down from wherever Character is, in the advanced row.
+// Trim and Gate Release Trim then nudge each time up or down from wherever Character is, in the Timing group.
 
 #include <juce_core/juce_core.h>
 

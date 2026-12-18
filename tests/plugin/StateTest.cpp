@@ -66,49 +66,34 @@ TEST_CASE ("A saved session restores every parameter in a new instance")
     CHECK (restored.getParameters().size() == static_cast<int> (std::size (values)));
 }
 
-TEST_CASE ("A saved session reopens with the advanced row as it was left, and an older one with it closed")
+TEST_CASE ("Saved sessions ignore legacy Advanced flags and preserve the gate settings")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
-    const auto roundTrip = [] (bool open) {
-        host::TemporaryProcessor saved;
-        saved.setExpandedView (open);
-        juce::MemoryBlock state;
-        saved.getStateInformation (state);
-        host::TemporaryProcessor restored;
-        restored.setExpandedView (! open);
-        restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
-        return restored.expandedView();
-    };
-    CHECK (roundTrip (true));
-    CHECK_FALSE (roundTrip (false));
-
-    // A session saved before the advanced row was saved has no such property: it opens closed.
     host::TemporaryProcessor saved;
-    saved.setExpandedView (true);
+    set (saved, gate1::parameters::thresholdId, -23.5f);
+    set (saved, gate1::parameters::attackTrimId, 0.25f);
     juce::MemoryBlock state;
     saved.getStateInformation (state);
     auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), static_cast<int> (state.getSize()));
     REQUIRE (xml != nullptr);
-    REQUIRE (xml->hasAttribute ("advanced"));
-    xml->removeAttribute ("advanced");
-    juce::MemoryBlock older;
-    juce::AudioProcessor::copyXmlToBinary (*xml, older);
-    host::TemporaryProcessor restored;
-    restored.setExpandedView (true);
-    restored.setStateInformation (older.getData(), static_cast<int> (older.getSize()));
-    CHECK_FALSE (restored.expandedView());
-}
-
-TEST_CASE ("Whether the advanced row is open is in no Preset, and loading one leaves it")
-{
-    const juce::ScopedJuceInitialiser_GUI juce;
-    host::TemporaryProcessor processor;
-    processor.setExpandedView (true);
-    const auto preset = processor.session().presetState();
-    CHECK_FALSE (preset.hasProperty ("advanced"));
-    processor.setExpandedView (false);
-    REQUIRE (processor.session().loadPreset (preset, "Mine"));
-    CHECK_FALSE (processor.expandedView());
+    CHECK_FALSE (xml->hasAttribute ("advanced"));
+    for (const char* old : { "open", "closed" })
+    {
+        xml->setAttribute ("advanced", old);
+        juce::MemoryBlock data;
+        juce::AudioProcessor::copyXmlToBinary (*xml, data);
+        host::TemporaryProcessor restored;
+        restored.setStateInformation (data.getData(), static_cast<int> (data.getSize()));
+        CHECK_FALSE (restored.session().saved().hasProperty ("advanced"));
+        CHECK_FALSE (restored.session().presetState().hasProperty ("advanced"));
+        REQUIRE (restored.getParameters().size() == saved.getParameters().size());
+        for (auto* param : saved.getParameters())
+        {
+            const int index = param->getParameterIndex();
+            CAPTURE (index);
+            CHECK_THAT (restored.getParameters()[index]->getValue(), Catch::Matchers::WithinAbs (param->getValue(), 1.0e-6f));
+        }
+    }
 }
 
 TEST_CASE ("Gate Ratio reaches the hard gate exactly, and reads and writes it as infinity")
