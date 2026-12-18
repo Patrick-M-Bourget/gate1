@@ -7,6 +7,7 @@
 #include "plugkit/ui/staple/Fonts.h"
 #include "plugkit/ui/staple/Help.h"
 #include "plugkit/ui/staple/Layout.h"
+#include "plugkit/ui/staple/LookAndFeel.h"
 #include "plugkit/ui/staple/Painting.h"
 #include "plugkit/ui/staple/Tokens.h"
 #include "plugkit/ui/staple/controls/HandlePainting.h"
@@ -160,6 +161,7 @@ Body::Body (PluginProcessor& p)
     character.setTitle ("Gate Character");
     character.setDoubleClickReturnValue (true, defaultCharacter);
     gateMode.setRefined (true);
+    keyFilterSlope.setRefined (true);
 
     // The Timing trims: each knob sits in the middle with no trim and reads the time the Gate uses.
     attackKnob = &addKnob (ids::attackTrimId, "Attack");
@@ -192,6 +194,11 @@ Body::Body (PluginProcessor& p)
     knee->spokenValue = knee->textFromValueFunction;
     staple::setHelp (*knee, "Knee, on Ratio's ring: softens the edge at the threshold.", "Knee");
     ratioKnob->addAndMakeVisible (*knee);
+    plugkit::ui::gate::configureAdvanced (*attackKnob, *holdKnob, *releaseKnob, *highPassKnob, *lowPassKnob,
+                                          *ratioKnob, *knee, *lookaheadKnob);
+    // Reserve the ring's extra space without shifting its face or label.
+    for (auto& k : knobs)
+        k->setLabelGap (LabelledKnob::gap + (ratioKnob->knob().getIdealSize() - k->knob().getIdealSize()) / 2);
     // Hysteresis on Threshold's ring, hanging below its pointer.
     hysteresis = std::make_unique<staple::RangeRing> (thresholdHero.knob(), parameter (ids::hysteresisId).getName (64));
     hysteresisAttachment = std::make_unique<juce::SliderParameterAttachment> (parameter (ids::hysteresisId), *hysteresis);
@@ -212,7 +219,6 @@ Body::Body (PluginProcessor& p)
     lookaheadAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (ids::lookaheadOnId), lookaheadOn);
     keyListen.setToggleState (processor.keyListen(), juce::dontSendNotification);
     keyListen.onClick = [this] { processor.setKeyListen (keyListen.getToggleState()); };
-    keyListen.setLitColour (colour::curveMain);
 
     // Tab goes as the eye does: Gate Mode, the main row left to right, then the advanced row (the footer's Advanced,
     // which opens it, is the footer's).
@@ -240,6 +246,7 @@ void Body::setUpToggle (staple::IconButton& button)
 {
     button.setClickingTogglesState (true);
     button.setTitle (button.getName());
+    button.setLitColour (colour::curveMain);
     addAndMakeVisible (button);
 }
 
@@ -336,12 +343,12 @@ void Body::paintOverChildren (juce::Graphics& g)
         return;
     // The advanced row's group captions.
     g.setFont (staple::captionFont());
-    g.setColour (colour::curveMain);
+    g.setColour (staple::LookAndFeel::accent (*this, colour::curveMain));
     for (const auto& [name, r] : groups)
         g.drawText (name.toUpperCase(), r.withHeight (layout::captionHeight), juce::Justification::centredLeft, false);
     // Key Filter Slope's name on the knobs' names' line, as a knob's is under it (paintKnobName).
     if (keyFilterSlope.isVisible())
-        staple::paintKnobName (g, { "Slope" }, juce::Rectangle<int> (keyFilterSlope.getX(), attackKnob->getY() + attackKnob->labelTop(), keyFilterSlope.getWidth(), keyLabelHeight));
+        staple::paintKnobName (g, { "Slope", true, staple::KnobName::Size::small, true }, juce::Rectangle<int> (keyFilterSlope.getX(), attackKnob->getY() + attackKnob->labelTop(), keyFilterSlope.getWidth(), keyLabelHeight));
 }
 
 void Body::resized()
@@ -349,7 +356,7 @@ void Body::resized()
     auto area = getLocalBounds();
     const bool expanded = isExpanded();
     const int mainHeight = heroRow.idealHeight();
-    const int smallRow = attackKnob->idealHeight();
+    const int smallRow = ratioKnob->idealHeight();
     const int column = layout::controlColumn, groupGap = layout::groupGap, gap = layout::gap;
 
     // The main row: Character, Threshold and Depth, on plugkit's main panel row with no side controls. The slab around
@@ -415,10 +422,13 @@ void Body::resized()
         const auto captionArea = advanced.removeFromTop (layout::captionHeight);
         auto row = advanced;
         // A switch beside a knob lines up with the knob's face.
-        const auto faceY = [&row, this] { return row.getY() + attackKnob->knob().getIdealSize() / 2; };
-        const auto place = [&row, column] (LabelledKnob* k) { k->setBounds (row.removeFromLeft (column).withHeight (k->idealHeight())); };
+        const int faceY = row.getY() + ratioKnob->knob().getIdealSize() / 2;
+        const auto place = [&row, column, faceY] (LabelledKnob* k) {
+            const auto slot = row.removeFromLeft (column);
+            k->setBounds (slot.getX(), faceY - k->knob().getIdealSize() / 2, column, k->idealHeight());
+        };
         const auto placeButton = [&] (juce::Component& b) {
-            b.setBounds (juce::Rectangle<int> (buttonSize, buttonSize).withCentre ({ row.getX() + buttonSize / 2, faceY() }));
+            b.setBounds (juce::Rectangle<int> (buttonSize, buttonSize).withCentre ({ row.getX() + buttonSize / 2, faceY }));
             row.removeFromLeft (buttonSize);
         };
         // Group i starts at its spread-out left edge, under its caption; a hairline divides it from the one before,
@@ -445,7 +455,7 @@ void Body::resized()
         placeButton (keyListen);
         row.removeFromLeft (gap);
         // Key Filter Slope, centred on the knobs' faces, its name on their names' line (paintOverChildren).
-        keyFilterSlope.setBounds (juce::Rectangle<int> (switchColumn, SegmentedSwitch::height).withCentre ({ row.getX() + switchColumn / 2, faceY() }));
+        keyFilterSlope.setBounds (juce::Rectangle<int> (switchColumn, SegmentedSwitch::height).withCentre ({ row.getX() + switchColumn / 2, faceY }));
         row.removeFromLeft (switchColumn);
         group (2, "Detection");
         place (ratioKnob);
