@@ -125,6 +125,35 @@ TEST_CASE ("Up front: Character, Threshold and Depth on the slab, Gate Mode and 
     CHECK (host.findAll<plugkit::ui::OutputMeter> ([] (auto& m) { return m.isShowing(); }).size() == 1);
 }
 
+TEST_CASE ("The advanced controls align their faces and labels around the hairline Knee ring")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    body.setExpanded (true);
+    host.settle();
+    using Icon = staple::Icon;
+    auto& ratio = body.advancedKnob (ids::ratioId);
+    const auto centre = body.getLocalArea (&ratio, ratio.knob().getBounds()).getCentreY();
+    for (auto [id, glyph] : { std::pair { ids::attackTrimId, Icon::attack }, { ids::holdTrimId, Icon::lookahead },
+                             { ids::releaseTrimId, Icon::release }, { ids::keyHighPassId, Icon::lowCut },
+                             { ids::keyLowPassId, Icon::highCut }, { ids::ratioId, Icon::transients }, { ids::lookaheadId, Icon::lookahead } })
+    {
+        CAPTURE (id);
+        auto& dial = body.advancedKnob (id);
+        CHECK (dial.knob().getLook() == staple::Knob::Look::refined);
+        CHECK (dial.knob().getGlyph() == glyph);
+        CHECK (body.getLocalArea (&dial, dial.knob().getBounds()).getCentreY() == centre);
+        CHECK (dial.getY() + dial.labelTop() == ratio.getY() + ratio.labelTop());
+    }
+    CHECK (body.kneeRing().getStyle() == staple::ParameterRing::Style::hairline);
+    CHECK (body.keyFilterSlopeSwitch().getBounds().getCentreY() == centre);
+    for (auto* power : { &body.keyHighPassButton(), &body.keyLowPassButton(), &body.lookaheadButton() })
+    {
+        CHECK (power->getIcon() == Icon::power);
+        CHECK (power->getBounds().getCentreY() == centre);
+    }
+}
+
 TEST_CASE ("In the advanced row, every other control moves its own host parameter")
 {
     Editor host;

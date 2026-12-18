@@ -155,8 +155,8 @@ private:
     HeroControl thresholdHero, depthHero, characterHero;
     staple::HeroRow heroRow;
     juce::SliderParameterAttachment thresholdAttachment, depthAttachment, characterAttachment;
-    staple::IconButton keyHighPass { "Key High-Pass", staple::Icon::lowCut };
-    staple::IconButton keyLowPass { "Key Low-Pass", staple::Icon::highCut };
+    staple::IconButton keyHighPass { "Key High-Pass", staple::Icon::power };
+    staple::IconButton keyLowPass { "Key Low-Pass", staple::Icon::power };
     staple::IconButton keyListen { "Key Listen", staple::Icon::headphones };
     staple::IconButton lookaheadOn { "Gate Lookahead On", staple::Icon::power };
     std::unique_ptr<juce::ButtonParameterAttachment> keyHighPassAttachment, keyLowPassAttachment, lookaheadAttachment;
