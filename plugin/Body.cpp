@@ -168,6 +168,7 @@ Body::Body (PluginProcessor& p)
         auto* k = times[i];
         k->text = [this, i] { return timeText (partTime (processor.heldSettings(), i)); };
         // Enter the displayed time just as if dragging the envelope handle. Host automation remains a trim.
+        k->knob().typedValueHint = [] { return "Use ms or s"; };
         k->knob().parseTypedValue = [this, i] (const juce::String& text) -> std::optional<double> {
             const auto ms = staple::parseValue (text, "ms");
             if (! ms || *ms < 0.0) return {};
