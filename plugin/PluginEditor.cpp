@@ -29,15 +29,8 @@ plugkit::ui::OutputPopover::Options outputPopoverOptions()
 
 plugkit::ui::PluginFooter::Config footerConfig (PluginProcessor& p)
 {
-    plugkit::ui::PluginFooter::Config config;
-    config.outputGainId = parameters::outputGainId;
-    // Output Gain, plus Auto Gain's correction while it is on, as eq1's readout shows its estimate.
-    config.read = [&p] {
-        const auto settings = p.heldSettings();
-        return plugkit::ui::PluginFooter::Reading { settings.output.gainDb + (settings.autoGain ? p.autoGainDb() : 0.0), settings.globalBypass };
-    };
-    config.popover = outputPopoverOptions();
-    return config;
+    return plugkit::ui::PluginFooter::Config::standardOutput (p.parameterState(), parameters::globalBypassId, outputPopoverOptions(),
+                                                               [&p] { return p.autoGainDb(); });
 }
 } // namespace
 
