@@ -138,7 +138,8 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
     sessionState.restore (juce::ValueTree::fromXml (*xml), [] (juce::ValueTree& state) {
         state.removeProperty ("advanced", nullptr);
     });
-    // The Clip Lights belong to the playing, not the session: a restored one starts with them out.
+    // Audition and clip lights belong to the previous playback.
+    setKeyListen (false);
     clearClipLights();
     // The host hears a restored Gate Lookahead switch's latency at once, if a sample rate is prepared; the next block
     // played posts the same.

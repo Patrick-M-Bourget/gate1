@@ -55,6 +55,7 @@ public:
     ~Body() override;
 
     void resized() override;
+    void visibilityChanged() override;
 
     plugkit::ui::LevelGraph& levelGraph() { return graph; }
     // plugkit's Threshold Line and Depth Line (Depth is Gate Range), over the graph.

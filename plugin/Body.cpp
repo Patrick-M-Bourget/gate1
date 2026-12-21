@@ -155,13 +155,18 @@ Body::Body (PluginProcessor& p)
     hysteresisAttachment = std::make_unique<juce::SliderParameterAttachment> (parameter (ids::hysteresisId), *hysteresis);
     plugkit::ui::gate::configureRow ({ response.hero, thresholdHero, depthHero }, *hysteresis, parameter (ids::hysteresisId));
     plugkit::ui::gate::linkGuides (thresholdHero.knob(), depthHero.knob(), threshold, close, depth);
-    detector.listen.setToggleState (processor.keyListen(), juce::dontSendNotification);
-    detector.listen.onClick = [this] { processor.setKeyListen (detector.listen.getToggleState()); };
+    detector.onListen = [&p] (bool held) { p.setKeyListen (held); };
     plugkit::ui::gate::configurePanel (panelControls());
     tick (0.0);
 }
 
 Body::~Body() = default;
+
+void Body::visibilityChanged()
+{
+    if (! isShowing())
+        detector.releaseListen();
+}
 
 juce::RangedAudioParameter& Body::parameter (const juce::String& id)
 {
