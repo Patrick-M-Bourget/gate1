@@ -53,20 +53,6 @@ juce::String timeText (double ms)
 
 namespace
 {
-constexpr std::array<const char*, 3> timingNames { "Attack", "Hold", "Release" };
-constexpr std::array<const char*, 3> trimIds { ids::attackTrimId, ids::holdTrimId, ids::releaseTrimId };
-
-// How each time travels along its part: as a time knob turns, log for attack and release, Hold given its low end.
-const std::array<juce::NormalisableRange<double>, 3>& timeTravel()
-{
-    namespace ranges = parameterRanges;
-    static const std::array<juce::NormalisableRange<double>, 3> travel = [] {
-        return plugkit::ui::gate::timingTravel (ranges::attack.low, ranges::attack.high, ranges::hold.high,
-                                                ranges::release.low, ranges::release.high);
-    }();
-    return travel;
-}
-
 double partTime (const auto& timing, size_t index)
 {
     return index == 0 ? timing.attackMs : index == 1 ? timing.holdMs : timing.releaseMs;
@@ -76,27 +62,16 @@ double partTime (const auto& timing, size_t index)
 // plus the trim), a drag setting the trim that gives the time dragged to.
 std::vector<staple::EnvelopeInset::Part> timingParts (PluginProcessor& processor)
 {
-    using Part = staple::EnvelopeInset::Part;
-    constexpr std::array kinds { Part::Kind::rise, Part::Kind::hold, Part::Kind::fall };
-    std::vector<Part> parts;
-    for (size_t i = 0; i < timingNames.size(); ++i)
+    namespace ranges = parameterRanges;
+    const auto travel = plugkit::ui::gate::timingTravel (ranges::attack.low, ranges::attack.high, ranges::hold.high,
+                                                         ranges::release.low, ranges::release.high);
+    auto& state = processor.parameterState();
+    auto parts = plugkit::ui::gate::timingParts (*state.getParameter (ids::attackTrimId), *state.getParameter (ids::holdTrimId),
+                                                 *state.getParameter (ids::releaseTrimId), travel);
+    for (size_t i = 0; i < parts.size(); ++i)
     {
-        auto* trim = processor.parameterState().getParameter (trimIds[i]);
-        jassert (trim != nullptr);
-        const auto timeOf = [i] (const auto& t) { return partTime (t, i); };
-        parts.push_back ({ .name = timingNames[i],
-                           .parameter = trim,
-                           .kind = kinds[i],
-                           .positionOf = [i] (double ms)
-                           {
-                               const auto& travel = timeTravel()[i];
-                               return static_cast<float> (travel.convertTo0to1 (travel.snapToLegalValue (ms)));
-                           },
-                           .timeAt = [i] (float position)
-                           { return timeTravel()[i].convertFrom0to1 (juce::jlimit (0.0, 1.0, static_cast<double> (position))); },
-                           .timeNow = [&processor, timeOf] { return timeOf (processor.heldSettings()); },
-                           .valueFor = [&processor, timeOf] (double ms) { return trimFor (timeOf (processor.heldUntrimmedTiming()), ms); },
-                           .text = [] (double ms) { return timeText (ms); } });
+        parts[i].timeNow = [&processor, i] { return partTime (processor.heldSettings(), i); };
+        parts[i].valueFor = [&processor, i] (double ms) { return trimFor (partTime (processor.heldUntrimmedTiming(), i), ms); };
     }
     return parts;
 }
@@ -176,7 +151,7 @@ Body::Body (PluginProcessor& p)
         };
         k->knob().setBipolar (true);
         k->knob().setDoubleClickReturnValue (true, 0.0);
-        k->setHint ("Adjust the " + juce::String (timingNames[i]).toLowerCase() + " time relative to Character.");
+        k->setHint ("Adjust the " + juce::String (plugkit::ui::gate::timingNames[i]).toLowerCase() + " time relative to Character.");
     }
     highPassKnob = &addKnob (ids::keyHighPassId, "Low cut");
     lowPassKnob = &addKnob (ids::keyLowPassId, "High cut");
