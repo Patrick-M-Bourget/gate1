@@ -17,6 +17,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <set>
 
 using Catch::Matchers::WithinAbs;
 using Catch::Matchers::WithinRel;
@@ -201,6 +202,84 @@ TEST_CASE ("The Key filters' buttons switch them on and off")
     host.set (ids::keyLowPassOnId, 1.0f);
     host.settleUntil ([&] { return body.keyLowPassButton().getToggleState(); });
     CHECK (body.keyLowPassButton().getToggleState());
+}
+
+TEST_CASE ("Inactive Gate detector cuts can be selected but do not move or create an undo step")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    body.views().segment (1).onClick();
+    host.settle();
+    auto* plot = harness::findChild<plugkit::ui::eq::EqDisplay> (body);
+    REQUIRE (plot != nullptr);
+    const plugkit::ui::display::DisplayGeometry grid { .width = plot->getWidth(), .height = plot->getHeight(), .rangeDb = 12 };
+    auto& history = host.processor.session().editHistory();
+    const auto steps = history.undoSteps();
+    for (int slot : { 1, 2 })
+    {
+        CAPTURE (slot);
+        const auto id = slot == 1 ? ids::keyHighPassId : ids::keyLowPassId;
+        const auto original = host.value (id);
+        const juce::Point<float> from { grid.xOf (original), grid.yOf (0) };
+        const auto to = from.translated (36.0f, 0.0f);
+        plot->mouseDown (harness::mouseEvent (*plot, from, juce::ModifierKeys::leftButtonModifier, from));
+        plot->mouseDrag (harness::mouseEvent (*plot, to, juce::ModifierKeys::leftButtonModifier, from));
+        plot->mouseUp (harness::mouseEvent (*plot, to, {}, from));
+        CHECK (plot->selection() == std::set<int> { slot });
+        REQUIRE (plot->keyPressed (juce::KeyPress (juce::KeyPress::rightKey)));
+        plot->keyStateChanged (false);
+        CHECK_THAT (host.value (id), WithinAbs (original, 0.001));
+        CHECK (host.value (slot == 1 ? ids::keyHighPassOnId : ids::keyLowPassOnId) < 0.5f);
+        CHECK (history.undoSteps() == steps);
+    }
+}
+
+TEST_CASE ("Gate Source undo and redo restore timing, detector controls and reported latency together")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    body.views().segment (1).onClick();
+    host.processor.prepareToPlay (48000.0, 480);
+    const auto& vocals = gate1::settingsOf (gate1::Source::vocals);
+    struct Setting { const char* id; double custom, chosen; };
+    const Setting settings[] {
+        { ids::sourceId, 0, static_cast<double> (gate1::Source::vocals) },
+        { ids::characterId, 0.2, gate1::defaultCharacter },
+        { ids::attackTrimId, -0.5, 0 }, { ids::holdTrimId, 0.5, 0 }, { ids::releaseTrimId, -0.2, 0 },
+        { ids::ratioId, 4, vocals.ratio }, { ids::kneeId, 2, vocals.kneeDb }, { ids::hysteresisId, 5, vocals.hysteresisDb },
+        { ids::keyHighPassOnId, 0, 1 }, { ids::keyHighPassId, 221, vocals.keyHighPassHz },
+        { ids::keyLowPassOnId, 1, 0 }, { ids::keyLowPassId, 6800, vocals.keyLowPassHz },
+        { ids::keyFilterSlopeId, 2, 0 }, { ids::lookaheadOnId, 1, 0 },
+        { ids::lookaheadId, 2.5, 2.5 }, { ids::thresholdId, -33, -33 }, { ids::rangeId, 18, 18 }
+    };
+    for (auto setting : settings)
+        host.set (setting.id, static_cast<float> (setting.custom));
+    auto& history = host.processor.session().editHistory();
+    const int steps = history.undoSteps();
+    const auto verify = [&] (bool chosen) {
+        juce::AudioBuffer<float> block (host.processor.getTotalNumInputChannels(), 480);
+        block.clear();
+        juce::MidiBuffer midi;
+        host.processor.processBlock (block, midi);
+        host.processor.reportLatency();
+        host.settle();
+        CHECK (host.processor.getLatencySamples() == (chosen ? 0 : 480));
+        CHECK (body.keyHighPassButton().getToggleState() == chosen);
+        CHECK (body.keyLowPassButton().getToggleState() == ! chosen);
+        CHECK (history.undoSteps() == steps + (chosen ? 1 : 0));
+        for (auto setting : settings)
+        {
+            CAPTURE (setting.id, chosen);
+            CHECK_THAT (host.value (setting.id), WithinAbs (chosen ? setting.chosen : setting.custom, 0.01));
+        }
+    };
+    verify (false);
+    host.processor.chooseSource (gate1::Source::vocals);
+    verify (true);
+    history.undo();
+    verify (false);
+    history.redo();
+    verify (true);
 }
 
 TEST_CASE ("The shared EQ nodes edit only their own Gate key frequencies and undo each drag")
