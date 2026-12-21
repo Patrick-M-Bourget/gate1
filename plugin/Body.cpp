@@ -96,7 +96,7 @@ Body::Body (PluginProcessor& p)
       response (parameter (ids::ratioId), parameter (ids::kneeId), parameter (ids::gateModeId),
                 [] (double v) { return readoutText (ids::ratioId, v); }),
       thresholdHero (parameter (ids::thresholdId), "Threshold", controls::wheelDiameter, controls::thresholdText),
-      depthHero ("Depth", "How far the gaps between hits drop. Full depth is silence.", controls::heroDiameter),
+      depthHero ("Depth", "How far the gaps between hits drop. Maximum depth cuts 90 dB.", controls::heroDiameter),
       depthAttachment (parameter (ids::rangeId), depthHero.knob())
 {
     setName ("Body");
