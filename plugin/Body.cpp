@@ -19,7 +19,6 @@
 namespace gate1
 {
 
-namespace colour = staple::tokens::colour;
 namespace size = staple::tokens::size;
 namespace layout = staple::tokens::layout;
 namespace ids = parameters;
@@ -178,13 +177,10 @@ Body::Body (PluginProcessor& p)
     lookaheadKnob->setHint ("Opens a little early so the first hit isn't cut. Adds latency.");
 
     for (auto* button : { &keyHighPass, &keyLowPass, &keyListen, &lookaheadOn })
-        setUpToggle (*button);
-    staple::setHelp (keyHighPass, "Turns the low cut on what the gate listens to on or off.", "Low cut");
-    staple::setHelp (keyLowPass, "Turns the high cut on what the gate listens to on or off.", "High cut");
-    staple::setHelp (keyListen, "Hear what the gate is listening to.", "Key Listen");
-    staple::setHelp (lookaheadOn, "Turns Lookahead on or off. On adds latency.", "Lookahead");
-    staple::setHelp (gateMode, "Gate cuts the gaps. Duck turns the sound down while the key plays.", "Gate Mode");
-    staple::setHelp (keyFilterSlope, "How steep the key filters cut.", "Slope");
+    {
+        plugkit::ui::detector::configureSwitch (*button, true);
+        addAndMakeVisible (*button);
+    }
     keyHighPassAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (ids::keyHighPassOnId), keyHighPass);
     keyLowPassAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (ids::keyLowPassOnId), keyLowPass);
     lookaheadAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (ids::lookaheadOnId), lookaheadOn);
@@ -198,14 +194,6 @@ Body::Body (PluginProcessor& p)
 }
 
 Body::~Body() = default;
-
-void Body::setUpToggle (staple::IconButton& button)
-{
-    button.setClickingTogglesState (true);
-    button.setTitle (button.getName());
-    button.setLitColour (colour::curveMain);
-    addAndMakeVisible (button);
-}
 
 juce::RangedAudioParameter& Body::parameter (const juce::String& id)
 {

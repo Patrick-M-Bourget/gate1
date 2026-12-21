@@ -14,9 +14,7 @@ staple::ChoiceChip::Config sourceChipConfig (PluginProcessor& processor)
     staple::ChoiceChip::Config config;
     config.text = [names] (int choice) { return names[choice]; };
     config.choose = [&processor] (int choice) { processor.chooseSource (static_cast<Source> (choice)); };
-    // Each step would write a Source's settings, so up and down don't step it.
-    config.steps = false;
-    return config;
+    return plugkit::ui::FooterSelector::presetChoice (config);
 }
 
 // eq1's output popover, with no Output Meter toggle (gate1's meters always show), and Auto Gain's tooltip for a gate.
@@ -48,14 +46,7 @@ Footer::Footer (PluginProcessor& p)
 PluginEditor::PluginEditor (PluginProcessor& p)
     : EditorShell (p, p.session(), { "gate1", parameters::globalBypassId }), bodyComponent (p), footerComponent (p)
 {
-    content().addAndMakeVisible (bodyComponent);
-    bodyComponent.setExplicitFocusOrder (firstFocusOrder);
-    open (footerComponent);
-}
-
-void PluginEditor::layOutBody (juce::Rectangle<int> area)
-{
-    bodyComponent.setBounds (area);
+    open (bodyComponent, footerComponent);
 }
 
 } // namespace gate1
