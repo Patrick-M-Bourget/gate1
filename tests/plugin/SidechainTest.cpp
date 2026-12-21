@@ -162,6 +162,8 @@ TEST_CASE ("Key Listen is the editor's alone: no host parameter, and no saved se
     host::TemporaryProcessor restored;
     restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
     CHECK_FALSE (restored.keyListen());
+    processor.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    CHECK_FALSE (processor.keyListen());
     for (auto* parameter : processor.getParameters())
         CHECK_FALSE (parameter->getName (100).containsIgnoreCase ("Listen"));
 }

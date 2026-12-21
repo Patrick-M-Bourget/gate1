@@ -324,19 +324,38 @@ TEST_CASE ("The default gate fits one continuous row and keeps Threshold centred
     }
 }
 
-TEST_CASE ("The Key Listen button plays the key, and shows Key Listen as the processor holds it")
+TEST_CASE ("Key Listen releases on button up, hiding the editor or closing it")
 {
     Editor host;
     auto& body = bodyOf (host);
     host.settle();
     CHECK_FALSE (body.keyListenButton().getToggleState());
-    click (body.keyListenButton());
+    auto& listen = body.keyListenButton();
+    CHECK_FALSE (listen.getClickingTogglesState());
+    listen.grabKeyboardFocus();
+    REQUIRE (listen.hasKeyboardFocus (false));
+    REQUIRE (host.hold (juce::KeyPress (juce::KeyPress::spaceKey)));
+    CHECK (host.processor.keyListen());
+    host.release();
+    CHECK_FALSE (host.processor.keyListen());
+    host.settle();
+    CHECK_FALSE (host.processor.keyListen());
+    listen.setState (juce::Button::buttonDown);
     host.settle();
     CHECK (host.processor.keyListen());
     CHECK (host.processor.heldSettings().keyListen);
-    host.processor.setKeyListen (false);
-    host.settleUntil ([&] { return ! body.keyListenButton().getToggleState(); });
-    CHECK_FALSE (body.keyListenButton().getToggleState());
+    listen.setState (juce::Button::buttonOver);
+    CHECK_FALSE (host.processor.keyListen());
+    CHECK_FALSE (listen.getToggleState());
+    listen.setState (juce::Button::buttonDown);
+    REQUIRE (host.processor.keyListen());
+    body.setVisible (false);
+    CHECK_FALSE (host.processor.keyListen());
+    body.setVisible (true);
+    listen.setState (juce::Button::buttonDown);
+    REQUIRE (host.processor.keyListen());
+    host.editor.reset();
+    CHECK_FALSE (host.processor.keyListen());
 }
 
 TEST_CASE ("The Threshold line sits at Gate Threshold on the graph's scale")
@@ -461,7 +480,7 @@ TEST_CASE ("Every control says what it does in the help strip, and its buttons p
     CHECK (helpOf (body.knob (ids::attackTrimId)).text == "Adjust the attack time relative to Character.");
     CHECK (helpOf (body.hysteresisRing()).text.endsWith ("below Threshold the signal must fall to close the gate."));
     CHECK (helpOf (footerOf (host).ahead.time).text.endsWith ("Adds latency."));
-    CHECK (helpOf (body.keyListenButton()).text == "Click to hear the detector. Click again to return to the mix.");
+    CHECK (helpOf (body.keyListenButton()).text == "Hold to hear the detector. Release to return to the mix. With focus, hold Space.");
     CHECK (helpOf (footerOf (host).modeSelector()).text.startsWith ("Gate cuts the gaps."));
     CHECK (helpOf (body.keyFilterSlopeSwitch()).text == "Enable a cut to set the slope shared by both filters.");
     for (auto* button : std::initializer_list<juce::Button*> { &body.keyHighPassButton(), &body.keyLowPassButton(), &body.keyListenButton(), &footerOf (host).ahead.power })
