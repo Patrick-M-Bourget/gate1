@@ -96,7 +96,6 @@ private:
     void tick (double) override;
     LabelledKnob& addKnob (const juce::String& parameterId, const juce::String& label);
     juce::RangedAudioParameter& parameter (const juce::String& id);
-    void setUpToggle (staple::IconButton& button);
     plugkit::ui::gate::PanelControls panelControls();
     juce::Label timingTitle, detectorTitle, slopeUnit;
 
