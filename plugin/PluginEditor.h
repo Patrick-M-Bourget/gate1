@@ -26,7 +26,11 @@ public:
     plugkit::ui::FooterSelector& keySelector() { return key; }
 
 private:
-    plugkit::ui::FooterSelector source, key;
+    plugkit::ui::FooterSelector source, mode, key;
+public:
+    plugkit::ui::FooterSelector& modeSelector() { return mode; }
+    plugkit::ui::gate::Character character;
+    plugkit::ui::gate::Lookahead ahead;
 };
 
 // gate1's editor: plugkit's Editor Shell (the header, the Preset browser, A/B Compare, undo and redo, the UI Scale

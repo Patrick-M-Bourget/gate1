@@ -35,12 +35,19 @@ plugkit::ui::PluginFooter::Config footerConfig (PluginProcessor& p)
 Footer::Footer (PluginProcessor& p)
     : PluginFooter (p, p.parameterState(), p.session(), footerConfig (p)),
       source (*p.parameterState().getParameter (parameters::sourceId), p.session().editHistory(), "Source", sourceChipConfig (p)),
-      key (*p.parameterState().getParameter (parameters::detectionSourceId), p.session().editHistory(), "Key")
+      mode (*p.parameterState().getParameter (parameters::gateModeId), p.session().editHistory(), "Mode"),
+      key (*p.parameterState().getParameter (parameters::detectionSourceId), p.session().editHistory(), "Key"),
+      character (*p.parameterState().getParameter (parameters::characterId)),
+      ahead (*p.parameterState().getParameter (parameters::lookaheadOnId), *p.parameterState().getParameter (parameters::lookaheadId))
 {
     staple::setHelp (source, "What you're gating: Drums, Vocals, Guitar or Bass. Sets the timing Character moves through.", "Source");
     staple::setHelp (key, "Listen to this track, or to a sidechain from your DAW.", "Key");
     addLeft (source);
+    character.mount (*this);
+    staple::setHelp (mode, "Gate cuts the gaps. Duck turns the sound down while the key plays.", "Gate Mode");
+    addLeft (mode);
     addLeft (key);
+    ahead.mount (*this);
 }
 
 PluginEditor::PluginEditor (PluginProcessor& p)

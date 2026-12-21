@@ -99,6 +99,9 @@ public:
 
     // The level history's source (plugkit::ui::LevelHistorySource), on the message thread: a LevelRecord for each
     // 16-sample run played since the last read.
+    int keySpectrumCapacity() const { return engine.keySpectrumCapacity(); }
+    void skipKeySpectrum() { engine.skipKeySpectrum(); }
+    int readKeySpectrum (float* samples, int count) { return engine.readKeySpectrum (samples, count); }
     int readLevels (LevelRecord* destination, int maxRecords) override { return engine.readLevels (destination, maxRecords); }
     void skipLevels() override { engine.skipLevels(); }
     int levelHistoryCapacity() const override { return engine.levelHistoryCapacity(); }
