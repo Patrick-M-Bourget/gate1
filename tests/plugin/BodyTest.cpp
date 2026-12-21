@@ -376,9 +376,14 @@ TEST_CASE ("The Key Filter Slope switch picks 12, 24 or 48 dB/oct for both key f
     body.views().segment (1).onClick();
     host.settle();
     auto& slope = body.keyFilterSlopeSwitch();
+    host.set (ids::keyHighPassOnId, 0.0f);
+    host.set (ids::keyLowPassOnId, 0.0f);
+    REQUIRE (host.settleUntil ([&] { return ! slope.isEnabled(); }));
+    host.set (ids::keyHighPassOnId, 1.0f);
+    REQUIRE (host.settleUntil ([&] { return slope.isEnabled(); }));
     CHECK (slope.chosen() == 0);
     CHECK (slope.segment (2).getTitle() == "48");
-    CHECK (staple::helpAt (&slope.segment (1), &body).text == "How steep the key filters cut.");
+    CHECK (staple::helpAt (&slope.segment (1), &body).text == "Enable a cut to set the slope shared by both filters.");
     const int steps = host.processor.session().editHistory().undoSteps();
     click (slope.segment (2));
     host.settleUntil ([&] { return host.processor.heldSettings().keyFilterSlope > 40.0; });
@@ -456,9 +461,9 @@ TEST_CASE ("Every control says what it does in the help strip, and its buttons p
     CHECK (helpOf (body.knob (ids::attackTrimId)).text == "Adjust the attack time relative to Character.");
     CHECK (helpOf (body.hysteresisRing()).text.endsWith ("below Threshold the signal must fall to close the gate."));
     CHECK (helpOf (footerOf (host).ahead.time).text.endsWith ("Adds latency."));
-    CHECK (helpOf (body.keyListenButton()).text == "Hear what the gate is listening to.");
+    CHECK (helpOf (body.keyListenButton()).text == "Click to hear the detector. Click again to return to the mix.");
     CHECK (helpOf (footerOf (host).modeSelector()).text.startsWith ("Gate cuts the gaps."));
-    CHECK (helpOf (body.keyFilterSlopeSwitch()).text == "How steep the key filters cut.");
+    CHECK (helpOf (body.keyFilterSlopeSwitch()).text == "Enable a cut to set the slope shared by both filters.");
     for (auto* button : std::initializer_list<juce::Button*> { &body.keyHighPassButton(), &body.keyLowPassButton(), &body.keyListenButton(), &footerOf (host).ahead.power })
         CHECK (button->getTooltip().isEmpty());
 }
