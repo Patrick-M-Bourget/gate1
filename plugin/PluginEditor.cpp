@@ -40,7 +40,7 @@ Footer::Footer (PluginProcessor& p)
       character (*p.parameterState().getParameter (parameters::characterId)),
       ahead (*p.parameterState().getParameter (parameters::lookaheadOnId), *p.parameterState().getParameter (parameters::lookaheadId))
 {
-    staple::setHelp (source, "What you're gating: Drums, Vocals, Guitar or Bass. Sets the timing Character moves through.", "Source");
+    staple::setHelp (source, "Resets timing, Ratio, Knee, Hysteresis and filters. Turns Lookahead off. Keeps Threshold and Depth.", "Source");
     staple::setHelp (key, "Listen to this track, or to a sidechain from your DAW.", "Key");
     addLeft (source);
     character.mount (*this);
