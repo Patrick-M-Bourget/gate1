@@ -7,7 +7,7 @@
 #include "PluginProcessor.h"
 #include "plugkit/ui/EditorTick.h"
 #include "plugkit/ui/GainReductionMeter.h"
-#include "plugkit/ui/ThresholdLine.h"
+#include "plugkit/ui/GateControls.h"
 #include "plugkit/ui/LevelGraph.h"
 #include "plugkit/ui/LevelHistory.h"
 #include "plugkit/ui/MeterLabel.h"
@@ -88,7 +88,7 @@ public:
     staple::IconButton& keyListenButton() { return keyListen; }
 
     // How far above the graph's bottom the Depth floor stops, so it stays clear of that edge and the slab.
-    static constexpr float depthFloorFromBottom = 44.0f;
+    static constexpr float depthFloorFromBottom = plugkit::ui::gate::depthFloorFromBottom;
 
 private:
     // Reads Character, dims what does nothing (Gate Ratio and Gate Knee in Duck, a filter or Lookahead switched

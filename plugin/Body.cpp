@@ -3,7 +3,6 @@
 #include "plugkit/ui/staple/controls/ParseValue.h"
 
 #include "Parameters.h"
-#include "plugkit/ui/TimeEffectView.h"
 #include "plugkit/ui/ValueText.h"
 #include "plugkit/ui/staple/Fonts.h"
 #include "plugkit/ui/staple/Help.h"
@@ -20,7 +19,6 @@ namespace gate1
 {
 
 namespace size = staple::tokens::size;
-namespace layout = staple::tokens::layout;
 namespace ids = parameters;
 
 // ---- Readouts -------------------------------------------------------------------------------------------------
@@ -109,17 +107,6 @@ Body::Body (PluginProcessor& p)
                                 static_cast<juce::Component*> (&keyFilterSlope),
                                 static_cast<juce::Component*> (&heroRow) })
         addAndMakeVisible (*c);
-    // The lines on the graph are the knobs' controls again, so a screen reader and Tab skip them, as they always have.
-    for (plugkit::ui::KeyboardSlider* line : { static_cast<plugkit::ui::KeyboardSlider*> (&threshold), static_cast<plugkit::ui::KeyboardSlider*> (&depth),
-                                               static_cast<plugkit::ui::KeyboardSlider*> (&close) })
-    {
-        line->setAccessible (false);
-        line->setWantsKeyboardFocus (false);
-    }
-    staple::setHelp (threshold, "Drag up or down. Sound under this line is turned down; higher gates more.", "Gate Threshold");
-    staple::setHelp (depth, "Drag down for deeper gaps between hits; full depth is silence.", "Depth");
-    staple::setHelp (close, "Drag down so the gate closes further under the threshold and doesn't chatter.", "Hysteresis");
-
     // Expose the host parameter names to assistive technology.
     for (auto [hero, id] : { std::pair { &thresholdHero, ids::thresholdId }, std::pair { &depthHero, ids::rangeId } })
     {
@@ -270,28 +257,9 @@ void Body::resized()
 {
     const auto area = getLocalBounds();
     plugkit::ui::gate::layOutPanel (panelControls(), area);
-    const auto slabBounds = slab.getBounds();
-    constexpr int gap = layout::gap;
-
-    // The graph and its meters above, running down behind the bell into the graph's fading lower edge.
-    auto top = area.withBottom (ControlSlab::displayBottom (slabBounds));
-    auto meters = top.removeFromRight (2 * layout::meterWidth + gap).withTrimmedBottom (ControlSlab::underBell + ControlSlab::bell);
-    reductionLabel.place (reduction, meters.removeFromLeft (layout::meterWidth));
-    meters.removeFromLeft (gap);
-    outputLabel.place (output, meters);
-    top.removeFromRight (gap);
-    graph.setBounds (top);
-    // The Gate Threshold line, the Depth drop and the Hysteresis close line take the graph's scale, so they cover exactly
-    // the graph.
-    threshold.setBounds (top);
-    depth.setBounds (top);
-    close.setBounds (top);
-    using plugkit::ui::TimeEffectView;
-    timing.setBounds (top.getX() + TimeEffectView::switchLeft, top.getY() + TimeEffectView::switchTop,
-                      timing.idealWidth(), staple::EnvelopeInset::height);
-    threshold.keepPillClearOf (threshold.getLocalArea (this, timing.getBounds()).toFloat());
-    // The Depth floor stays clear of the graph's faded lower edge and the slab's bell.
-    depth.keepFloorAbove (depthFloorFromBottom);
+    const auto meters = plugkit::ui::gate::layOutGraph (area, slab, graph, threshold, close, depth, timing);
+    reductionLabel.place (reduction, meters.reduction);
+    outputLabel.place (output, meters.output);
 }
 
 } // namespace gate1
