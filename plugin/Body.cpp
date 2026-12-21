@@ -313,14 +313,9 @@ void Body::resized()
     // The graph and its meters above, running down behind the bell into the graph's fading lower edge.
     auto top = area.withBottom (ControlSlab::displayBottom (slabBounds));
     auto meters = top.removeFromRight (2 * layout::meterWidth + gap).withTrimmedBottom (ControlSlab::underBell + ControlSlab::bell);
-    const auto placeMeter = [&meters] (juce::Component& meter, juce::Component& label) {
-        auto columnArea = meters.removeFromLeft (layout::meterWidth);
-        label.setBounds (columnArea.removeFromBottom (plugkit::ui::MeterLabel::lineHeight));
-        meter.setBounds (columnArea);
-    };
-    placeMeter (reduction, reductionLabel);
+    reductionLabel.place (reduction, meters.removeFromLeft (layout::meterWidth));
     meters.removeFromLeft (gap);
-    placeMeter (output, outputLabel);
+    outputLabel.place (output, meters);
     top.removeFromRight (gap);
     graph.setBounds (top);
     // The Gate Threshold line, the Depth drop and the Hysteresis close line take the graph's scale, so they cover exactly
