@@ -44,6 +44,7 @@ void Engine::prepare (double sampleRate, int, int numChannels)
     inputPeak = outputPeak = 0.0f;
     smallestGain = 1.0;
     levels.prepare (sampleRate);
+    keyTap.prepare (sampleRate);
     for (auto& tap : outputLevels)
         tap.prepare (sampleRate);
     apply (true);
@@ -177,6 +178,9 @@ void Engine::processPiece (AudioBlock main, const ConstAudioBlock* sidechain)
                 keySignal.numChannels == 1   ? keySignal.channels[0][i]
                 : main.numChannels == 1      ? 0.5f * (keySignal.channels[0][i] + keySignal.channels[1][i])
                                              : keySignal.channels[ch][i];
+    keyTap.push (main.numSamples, [&] (int i) {
+        return main.numChannels == 1 ? heardPointers[0][i] : 0.5f * (heardPointers[0][i] + heardPointers[1][i]);
+    });
     const AudioBlock heardPiece { heardPointers.data(), main.numChannels, main.numSamples };
     keyDelay.process ({ heardPiece.channels, heardPiece.numChannels, heardPiece.numSamples }, heardPiece,
                       gate.latencySamples() - gate.detectionLeadSamples());

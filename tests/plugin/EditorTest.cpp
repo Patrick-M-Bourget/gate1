@@ -56,7 +56,7 @@ TEST_CASE ("The Output readout reads Output Gain, and greys out under Global Byp
     CHECK (output.isNotApplied());
 }
 
-TEST_CASE ("The footer is laid out as every plugin's: the Source and Key selectors, then the Output readout and UI Scale")
+TEST_CASE ("The footer is laid out as every plugin's: Source, Mode, Key and Lookahead, then Output and UI Scale")
 {
     namespace footer = staple::tokens::footer;
     Editor host;
@@ -75,8 +75,12 @@ TEST_CASE ("The footer is laid out as every plugin's: the Source and Key selecto
     // On the right: the Output readout, then UI Scale at the far right.
     CHECK (bar.outputReadout().getRight() + footer::gap == bar.uiScaleMenu().getX());
     CHECK (bar.uiScaleMenu().getRight() == bar.getWidth() - footer::inset);
-    // Key right after Source.
-    CHECK (bar.keySelector().getX() == bar.sourceSelector().getRight() + footer::gap);
+    CHECK (bar.character.readout.getX() == bar.sourceSelector().getRight() + footer::gap);
+    CHECK (bar.modeSelector().getX() == bar.character.readout.getRight() + footer::gap);
+    CHECK (bar.keySelector().getX() == bar.modeSelector().getRight() + footer::gap);
+    CHECK (bar.keySelector().getRight() <= bar.ahead.power.getX());
+    CHECK (bar.ahead.power.getRight() <= bar.ahead.time.getX());
+    CHECK (bar.ahead.time.getRight() < bar.outputReadout().getX());
     CHECK (bar.keySelector().getRight() < bar.outputReadout().getX());
     // Tab: Source, Key, Output.
     CHECK (bar.sourceSelector().getExplicitFocusOrder() < bar.keySelector().getExplicitFocusOrder());

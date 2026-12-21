@@ -13,10 +13,10 @@
 #include "plugkit/ui/MeterLabel.h"
 #include "plugkit/ui/OutputMeter.h"
 #include "plugkit/ui/staple/controls/IconButton.h"
-#include "plugkit/ui/staple/controls/ControlSlab.h"
+#include "plugkit/ui/staple/controls/ControlStrip.h"
 #include "plugkit/ui/staple/controls/EnvelopeInset.h"
 #include "plugkit/ui/staple/controls/HeroControl.h"
-#include "plugkit/ui/staple/controls/HeroRow.h"
+#include "plugkit/ui/staple/controls/Wheel.h"
 #include "plugkit/ui/staple/controls/Knob.h"
 #include "plugkit/ui/staple/controls/LabelledKnob.h"
 #include "plugkit/ui/staple/controls/ParameterRing.h"
@@ -43,7 +43,7 @@ juce::String timeText (double ms);
 // Character's reading: "Tight", "Fairly tight", "Balanced", "Fairly natural" or "Natural".
 juce::String characterText (double character);
 
-using staple::ControlSlab;
+using staple::ControlStrip;
 using staple::HeroControl;
 using staple::LabelledKnob;
 using staple::SegmentedSwitch;
@@ -64,40 +64,36 @@ public:
     // The Timing inset, in the graph's top-left corner (plugkit's EnvelopeInset): the Gate's Attack, Hold
     // and Release, each handle dragging its trim from where Character sets it.
     staple::EnvelopeInset& timingInset() { return timing; }
-    ControlSlab& controlSlab() { return slab; }
+    ControlStrip& controlStrip() { return slab; }
     plugkit::ui::GainReductionMeter& gainReductionMeter() { return reduction; }
     plugkit::ui::OutputMeter& outputMeter() { return output; }
-    HeroControl& thresholdControl() { return thresholdHero; }
+    staple::Wheel& thresholdControl() { return thresholdHero; }
     HeroControl& depthControl() { return depthHero; }
-    HeroControl& characterControl() { return characterHero; }
-    // The main row's three knobs, laid out by plugkit's HeroRow on staple::mainPanel's columns.
-    staple::HeroRow& mainRow() { return heroRow; }
+    HeroControl& ratioControl() { return response.hero; }
     // Hysteresis, on Threshold's ring.
     staple::RangeRing& hysteresisRing() { return *hysteresis; }
-    // Gate Knee, on Gate Ratio's ring in the Detection group.
-    staple::ParameterRing& kneeRing() { return *knee; }
-    // The knob on the host parameter with this ID: Gate Threshold's, Gate Range's and Gate Character's are the main
+    // Gate Knee, on Gate Ratio's ring.
+    staple::ParameterRing& kneeRing() { return response.knee; }
+    // The knob on the host parameter with this ID: Gate Threshold's, Gate Range's and Gate Ratio's are the main
     // row's.
     staple::Knob& knob (const juce::String& parameterId);
     LabelledKnob& sideKnob (const juce::String& parameterId);
-    SegmentedSwitch& gateModeSwitch() { return gateMode; }
-    SegmentedSwitch& keyFilterSlopeSwitch() { return keyFilterSlope; }
-    staple::IconButton& lookaheadButton() { return lookaheadOn; }
-    staple::IconButton& keyHighPassButton() { return keyHighPass; }
-    staple::IconButton& keyLowPassButton() { return keyLowPass; }
-    staple::IconButton& keyListenButton() { return keyListen; }
+    SegmentedSwitch& keyFilterSlopeSwitch() { return detector.slope; }
+    juce::Button& keyHighPassButton() { return detector.low.face(); }
+    juce::Button& keyLowPassButton() { return detector.high.face(); }
+    staple::IconButton& keyListenButton() { return detector.listen; }
+    staple::ParameterRing& holdRing() { return *hold; }
+    SegmentedSwitch& views() { return detector.views; }
 
     // How far above the graph's bottom the Depth floor stops, so it stays clear of that edge and the slab.
     static constexpr float depthFloorFromBottom = plugkit::ui::gate::depthFloorFromBottom;
 
 private:
-    // Reads Character, dims what does nothing (Gate Ratio and Gate Knee in Duck, a filter or Lookahead switched
-    // off), and follows Key Listen.
+    // Follow Character, effective envelope times and Key Listen.
     void tick (double) override;
     LabelledKnob& addKnob (const juce::String& parameterId, const juce::String& label);
     juce::RangedAudioParameter& parameter (const juce::String& id);
     plugkit::ui::gate::PanelControls panelControls();
-    juce::Label timingTitle, detectorTitle, slopeUnit;
 
     PluginProcessor& processor;
     plugkit::ui::LevelHistory<LevelRecord> history;
@@ -110,22 +106,16 @@ private:
     plugkit::ui::MeterLabel reductionLabel { "GR" };
     plugkit::ui::OutputMeter output;
     plugkit::ui::MeterLabel outputLabel { "Out" };
-    ControlSlab slab;
+    ControlStrip slab;
 
-    SegmentedSwitch gateMode, keyFilterSlope;
-    HeroControl thresholdHero, depthHero, characterHero;
-    staple::HeroRow heroRow;
-    juce::SliderParameterAttachment thresholdAttachment, depthAttachment, characterAttachment;
-    staple::IconButton keyHighPass { "Key High-Pass", staple::Icon::power };
-    staple::IconButton keyLowPass { "Key Low-Pass", staple::Icon::power };
-    staple::IconButton keyListen { "Key Listen", staple::Icon::headphones };
-    staple::IconButton lookaheadOn { "Gate Lookahead On", staple::Icon::power };
-    std::unique_ptr<juce::ButtonParameterAttachment> keyHighPassAttachment, keyLowPassAttachment, lookaheadAttachment;
+    plugkit::ui::gate::DetectorControls detector;
+    plugkit::ui::gate::Response response;
+    staple::Wheel thresholdHero;
+    HeroControl depthHero;
+    juce::SliderParameterAttachment depthAttachment;
     std::vector<std::unique_ptr<LabelledKnob>> knobs;
-    LabelledKnob *attackKnob = nullptr, *holdKnob = nullptr, *releaseKnob = nullptr;
-    LabelledKnob *highPassKnob = nullptr, *lowPassKnob = nullptr;
-    LabelledKnob *ratioKnob = nullptr, *lookaheadKnob = nullptr;
-    std::unique_ptr<staple::ParameterRing> knee;
+    LabelledKnob *attackKnob = nullptr, *releaseKnob = nullptr;
+    std::unique_ptr<staple::ParameterRing> hold;
     std::unique_ptr<staple::RangeRing> hysteresis;
     std::unique_ptr<juce::SliderParameterAttachment> hysteresisAttachment;
 };

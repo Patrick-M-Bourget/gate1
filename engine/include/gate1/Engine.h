@@ -76,6 +76,10 @@ public:
     // Copies up to maxRecords runs played since the last read, oldest first, and returns how many. One reader thread;
     // when it falls behind, the history holds levelHistoryCapacity() records and drops new ones.
     int readLevels (LevelRecord* destination, int maxRecords) { return levels.pop (destination, maxRecords); }
+    // Filtered key samples for the detector EQ analyzer.
+    int keySpectrumCapacity() const { return keyTap.capacity(); }
+    void skipKeySpectrum() { keyTap.skip(); }
+    int readKeySpectrum (float* outputSamples, int count) { return keyTap.pop (outputSamples, count); }
     // Drops what the level history holds, so the next readLevels() copies only runs completed after this.
     void skipLevels() { levels.skip(); }
     // The most one readLevels() can return, at the sample rate last prepared.
@@ -116,6 +120,7 @@ private:
     // The run in progress's levels, as linear peaks and the Gate's smallest gain, and where they go at its end.
     float inputPeak = 0.0f, outputPeak = 0.0f;
     double smallestGain = 1.0;
+    plugkit::TapRing<float, 1> keyTap;
     plugkit::TapRing<LevelRecord, plugkit::runSamples> levels;
     std::array<plugkit::OutputLevelTap, 2> outputLevels;
 };

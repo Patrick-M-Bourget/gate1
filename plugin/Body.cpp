@@ -1,4 +1,5 @@
 #include "Body.h"
+#include "plugkit/ui/AssumedSampleRate.h"
 #include "plugkit/ui/GateControls.h"
 #include "plugkit/ui/staple/controls/ParseValue.h"
 
@@ -20,6 +21,7 @@ namespace gate1
 
 namespace size = staple::tokens::size;
 namespace ids = parameters;
+namespace controls = plugkit::ui::gate;
 
 // ---- Readouts -------------------------------------------------------------------------------------------------
 
@@ -87,14 +89,15 @@ Body::Body (PluginProcessor& p)
       timing (timingParts (p)),
       reduction (history, &LevelRecord::gainReductionDb, "Gate Gain Reduction", parameterRanges::range.high),
       output (p),
-      gateMode (parameter (ids::gateModeId)),
-      keyFilterSlope (parameter (ids::keyFilterSlopeId)),
-      thresholdHero ("Threshold", "The gate opens when the sound gets louder than this.", staple::tokens::knob::gain),
-      depthHero ("Depth", "How far the gaps between hits drop. Full depth is silence.", staple::tokens::knob::frequency),
-      characterHero ("Character", "How fast it opens and closes, from Tight to Natural, for the Source you picked.", staple::tokens::knob::q),
-      thresholdAttachment (parameter (ids::thresholdId), thresholdHero.knob()),
-      depthAttachment (parameter (ids::rangeId), depthHero.knob()),
-      characterAttachment (parameter (ids::characterId), characterHero.knob())
+      detector (p.parameterState(), p.session().editHistory(), p.globalBypassValue(),
+                parameter (ids::keyHighPassOnId), parameter (ids::keyHighPassId), parameter (ids::keyLowPassOnId),
+                parameter (ids::keyLowPassId), parameter (ids::keyFilterSlopeId), p.keySpectrumCapacity(),
+                [&p] (float* to, int n) { return p.readKeySpectrum (to, n); }, [&p] { p.skipKeySpectrum(); }),
+      response (parameter (ids::ratioId), parameter (ids::kneeId), parameter (ids::gateModeId),
+                [] (double v) { return readoutText (ids::ratioId, v); }),
+      thresholdHero (parameter (ids::thresholdId), "Threshold", controls::wheelDiameter, controls::thresholdText),
+      depthHero ("Depth", "How far the gaps between hits drop. Full depth is silence.", controls::heroDiameter),
+      depthAttachment (parameter (ids::rangeId), depthHero.knob())
 {
     setName ("Body");
     // The graph first, then what is drawn over it: the Depth drop and the Hysteresis close line under the Gate Threshold
@@ -103,30 +106,27 @@ Body::Body (PluginProcessor& p)
                                 static_cast<juce::Component*> (&threshold), static_cast<juce::Component*> (&timing),
                                 static_cast<juce::Component*> (&reduction), static_cast<juce::Component*> (&reductionLabel),
                                 static_cast<juce::Component*> (&output), static_cast<juce::Component*> (&outputLabel),
-                                static_cast<juce::Component*> (&slab), static_cast<juce::Component*> (&gateMode),
-                                static_cast<juce::Component*> (&keyFilterSlope),
-                                static_cast<juce::Component*> (&heroRow) })
+                                static_cast<juce::Component*> (&slab),
+                                static_cast<juce::Component*> (&response.hero), static_cast<juce::Component*> (&thresholdHero),
+                                static_cast<juce::Component*> (&depthHero) })
         addAndMakeVisible (*c);
     // Expose the host parameter names to assistive technology.
-    for (auto [hero, id] : { std::pair { &thresholdHero, ids::thresholdId }, std::pair { &depthHero, ids::rangeId } })
+    for (auto [hero, id] : { std::pair { &thresholdHero.knob(), ids::thresholdId }, std::pair { &depthHero.knob(), ids::rangeId } })
     {
         const auto name = parameter (id).getName (64);
-        hero->knob().setName (name);
-        hero->knob().setTitle (name);
+        hero->setName (name);
+        hero->setTitle (name);
     }
-    auto& character = characterHero.knob();
-    character.setName ("Gate Character");
-    character.setTitle ("Gate Character");
-    character.setDoubleClickReturnValue (true, defaultCharacter);
 
     // The Timing trims: each knob sits in the middle with no trim and reads the time the Gate uses.
     attackKnob = &addKnob (ids::attackTrimId, "Attack");
-    holdKnob = &addKnob (ids::holdTrimId, "Hold");
+
     releaseKnob = &addKnob (ids::releaseTrimId, "Release");
-    const std::array times { attackKnob, holdKnob, releaseKnob };
+    const std::array times { attackKnob, static_cast<LabelledKnob*> (nullptr), releaseKnob };
     for (size_t i = 0; i < times.size(); ++i)
     {
         auto* k = times[i];
+        if (! k) continue;
         k->text = [this, i] { return timeText (partTime (processor.heldSettings(), i)); };
         // Enter the displayed time just as if dragging the envelope handle. Host automation remains a trim.
         k->knob().typedValueHint = [] { return "Use ms or s"; };
@@ -139,43 +139,24 @@ Body::Body (PluginProcessor& p)
         k->knob().setDoubleClickReturnValue (true, 0.0);
         k->setHint ("Adjust the " + juce::String (plugkit::ui::gate::timingNames[i]).toLowerCase() + " time relative to Character.");
     }
-    highPassKnob = &addKnob (ids::keyHighPassId, "Low cut");
-    lowPassKnob = &addKnob (ids::keyLowPassId, "High cut");
-    ratioKnob = &addKnob (ids::ratioId, "Ratio");
-    lookaheadKnob = &addKnob (ids::lookaheadId, "Lookahead");
-    highPassKnob->off = [this] { return ! processor.heldSettings().keyHighPassOn; };
-    lowPassKnob->off = [this] { return ! processor.heldSettings().keyLowPassOn; };
-    lookaheadKnob->off = [this] { return ! processor.heldSettings().lookaheadOn; };
-    // What each control does, in the help strip under the footer (staple::setHelp): the knobs' hints, and the
-    // switches' and buttons' lines below. Nothing in the body pops up a tooltip of its own.
-    highPassKnob->setHint ("Cuts lows from what the gate listens to. You still hear them.");
-    lowPassKnob->setHint ("Cuts highs from what the gate listens to. You still hear them.");
-    ratioKnob->setHint (juce::String::fromUTF8 ("How hard it turns the gaps down. \xe2\x88\x9e:1 is a hard gate. Does nothing in Duck."));
-    // Gate Knee on Gate Ratio's ring, filled from the sweep's start: one knob for how hard and how soft the gate's edge is.
-    knee = std::make_unique<staple::ParameterRing> (ratioKnob->knob(), parameter (ids::kneeId));
-    knee->textFromValueFunction = [] (double plain) { return readoutText (ids::kneeId, plain); };
-    knee->spokenValue = knee->textFromValueFunction;
-    staple::setHelp (*knee, "Knee, on Ratio's ring: softens the edge at the threshold.", "Knee");
+    hold = std::make_unique<staple::ParameterRing> (releaseKnob->knob(), parameter (ids::holdTrimId), staple::ParameterRing::Fill::fromCentre);
+    hold->textFromValueFunction = [this] (double) { return timeText (partTime (processor.heldSettings(), 1)); };
+    hold->spokenValue = hold->textFromValueFunction;
+    hold->parseTypedValue = [this] (const juce::String& text) -> std::optional<double> {
+        const auto ms = staple::parseValue (text, "ms");
+        if (! ms || *ms < 0) return {};
+        return trimFor (partTime (processor.heldUntrimmedTiming(), 1), *ms);
+    };
+    detector.mount (*this);
+    detector.change = [this] (bool filters) { detector.show (filters, { &graph, &depth, &close, &threshold, &timing }); };
+    detector.change (false);
     // Hysteresis on Threshold's ring, hanging below its pointer.
     hysteresis = std::make_unique<staple::RangeRing> (thresholdHero.knob(), parameter (ids::hysteresisId).getName (64));
     hysteresisAttachment = std::make_unique<juce::SliderParameterAttachment> (parameter (ids::hysteresisId), *hysteresis);
-    plugkit::ui::gate::configureRow (heroRow, characterHero, thresholdHero, depthHero, *hysteresis, parameter (ids::hysteresisId));
+    plugkit::ui::gate::configureRow ({ response.hero, thresholdHero, depthHero }, *hysteresis, parameter (ids::hysteresisId));
     plugkit::ui::gate::linkGuides (thresholdHero.knob(), depthHero.knob(), threshold, close, depth);
-    lookaheadKnob->setHint ("Opens a little early so the first hit isn't cut. Adds latency.");
-
-    for (auto* button : { &keyHighPass, &keyLowPass, &keyListen, &lookaheadOn })
-    {
-        plugkit::ui::detector::configureSwitch (*button, true);
-        addAndMakeVisible (*button);
-    }
-    keyHighPassAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (ids::keyHighPassOnId), keyHighPass);
-    keyLowPassAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (ids::keyLowPassOnId), keyLowPass);
-    lookaheadAttachment = std::make_unique<juce::ButtonParameterAttachment> (parameter (ids::lookaheadOnId), lookaheadOn);
-    keyListen.setToggleState (processor.keyListen(), juce::dontSendNotification);
-    keyListen.onClick = [this] { processor.setKeyListen (keyListen.getToggleState()); };
-
-    for (auto* label : { &timingTitle, &detectorTitle, &slopeUnit })
-        addAndMakeVisible (*label);
+    detector.listen.setToggleState (processor.keyListen(), juce::dontSendNotification);
+    detector.listen.onClick = [this] { processor.setKeyListen (detector.listen.getToggleState()); };
     plugkit::ui::gate::configurePanel (panelControls());
     tick (0.0);
 }
@@ -213,44 +194,26 @@ staple::Knob& Body::knob (const juce::String& parameterId)
         return thresholdHero.knob();
     if (parameterId == ids::rangeId)
         return depthHero.knob();
-    if (parameterId == ids::characterId)
-        return characterHero.knob();
+    if (parameterId == ids::ratioId) return response.hero.knob();
     return sideKnob (parameterId).knob();
 }
 
 plugkit::ui::gate::PanelControls Body::panelControls()
 {
-    return { slab, heroRow, gateMode, *attackKnob, *holdKnob, *releaseKnob, *lookaheadKnob, *ratioKnob, *highPassKnob,
-             *lowPassKnob, *knee, lookaheadOn, keyHighPass, keyLowPass, keyListen, keyFilterSlope, timingTitle, detectorTitle, slopeUnit };
+    return { slab, { response.hero, thresholdHero, depthHero }, *attackKnob, *releaseKnob, *hold };
 }
 
 void Body::tick (double)
 {
     const auto settings = processor.heldSettings();
-    const bool gating = settings.gateMode == plugkit::dynamics::GateMode::Gate;
 
     // The main row's readings.
-    thresholdHero.setValueText (readoutText (ids::thresholdId, settings.thresholdDb));
     depthHero.setValueText (readoutText (ids::rangeId, settings.rangeDb));
-    characterHero.setValueText (plugkit::ui::gate::characterText (processor.heldCharacter()));
 
-    // Dim what does nothing now: Gate Ratio and Gate Knee (its ring) in Duck, a filter or Lookahead switched off.
-    const auto dim = [] (LabelledKnob* k, bool live) {
-        if (k->knob().isEnabled() != live)
-            k->knob().setEnabled (live);
-        k->repaint();
-    };
-    dim (ratioKnob, gating);
-    if (knee->isEnabled() != gating)
-        knee->setEnabled (gating);
-    dim (highPassKnob, settings.keyHighPassOn);
-    dim (lowPassKnob, settings.keyLowPassOn);
-    dim (lookaheadKnob, settings.lookaheadOn);
-    for (auto* k : { attackKnob, holdKnob, releaseKnob })
-        k->repaint();
-
-    if (keyListen.getToggleState() != settings.keyListen)
-        keyListen.setToggleState (settings.keyListen, juce::dontSendNotification);
+    attackKnob->repaint();
+    releaseKnob->repaint();
+    if (detector.listen.getToggleState() != settings.keyListen)
+        detector.listen.setToggleState (settings.keyListen, juce::dontSendNotification);
 }
 
 void Body::resized()
@@ -258,6 +221,8 @@ void Body::resized()
     const auto area = getLocalBounds();
     plugkit::ui::gate::layOutPanel (panelControls(), area);
     const auto meters = plugkit::ui::gate::layOutGraph (area, slab, graph, threshold, close, depth, timing);
+    detector.layout (graph.getBounds().withBottom (slab.getY()), timing);
+    threshold.keepPillClearOf (threshold.getLocalArea (&timing, timing.getLocalBounds()).toFloat());
     reductionLabel.place (reduction, meters.reduction);
     outputLabel.place (output, meters.output);
 }
