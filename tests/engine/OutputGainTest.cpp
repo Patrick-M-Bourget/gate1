@@ -155,3 +155,27 @@ TEST_CASE ("Auto Gain is off by default, brings a gated signal back to the input
     CHECK_THAT (playOnes (bypassed, 20), WithinAbs (1.0f, 1.0e-6f));
     CHECK (bypassed.autoGainDb() == 0.0);
 }
+
+TEST_CASE ("At zero Mix the trimmed stereo input follows lookahead, bypass restores both channels")
+{
+    for (bool bypass : { false, true })
+    {
+        gate1::Settings s;
+        s.lookaheadOn = true;
+        s.globalBypass = bypass;
+        s.inputPan = 1;
+        s.inputGainDb = -6;
+        s.mix = 0;
+        gate1::Engine engine;
+        engine.setSettings (s);
+        engine.prepare (48000, 1024, 2);
+        std::vector<float> a (1024), b (1024);
+        a[0] = b[0] = 1;
+        float* data[] { a.data(), b.data() };
+        engine.process ({ data, 2, 1024 }, nullptr);
+        const auto delay = static_cast<std::size_t> (gate1::latencySamples (true, 48000));
+        REQUIRE (delay < a.size());
+        CHECK (a[delay] == (bypass ? 1.f : 0.f));
+        CHECK_THAT (b[delay], WithinAbs (bypass ? 1 : std::pow (10., -0.3), 1.e-6));
+    }
+}

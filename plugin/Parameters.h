@@ -83,6 +83,7 @@ private:
     std::atomic<float>* keyFilterSlope;
     plugkit::ui::OutputParameterReader output;
     std::atomic<float>* globalBypass;
+    std::atomic<float> *inputGain, *inputPan, *mix;
 };
 
 } // namespace gate1::parameters

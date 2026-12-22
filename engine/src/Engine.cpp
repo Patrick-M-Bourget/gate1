@@ -25,6 +25,9 @@ void Engine::prepare (double sampleRate, int, int numChannels)
     numChannels = std::clamp (numChannels, 1, maxChannels);
     gate.prepare (sampleRate, numChannels, plugkit::dynamics::GateSettings {}.levelHoldMs, lookaheadBudgetMs);
     keyDelay.prepare (numChannels, gate1::latencySamples (true, sampleRate));
+    input.prepare (sampleRate, numChannels);
+    dryShare.configure (plugkit::glideTimeConstantSeconds * sampleRate, 1.0e-6);
+    parallelDelay.prepare (numChannels, gate1::latencySamples (true, sampleRate));
     dryDelay.prepare (numChannels, gate1::latencySamples (true, sampleRate));
     dry.assign (static_cast<std::size_t> (numChannels), std::vector<float> (static_cast<std::size_t> (plugkit::runSamples)));
     dryPointers.assign (static_cast<std::size_t> (numChannels), nullptr);
@@ -88,6 +91,8 @@ plugkit::dynamics::DetectionEq Engine::keyFilters() const
 
 void Engine::apply (bool snap)
 {
+    input.setSettings ({ current.inputGainDb, current.inputPan }, snap);
+    plugkit::dynamics::glideTo (dryShare, std::clamp (1 - current.mix, 0.0, 1.0), snap);
     const auto eq = keyFilters();
     gate.setSettings (gateSettings(), current.detectionSource, eq, snap);
     plugkit::dynamics::glideTo (listenShare, current.keyListen ? 1.0 : 0.0, snap);
@@ -153,21 +158,24 @@ void Engine::processPiece (AudioBlock main, const ConstAudioBlock* sidechain)
 {
     if (runPosition == 0)
         gate.startRun();
-    for (int ch = 0; ch < main.numChannels; ++ch)
-        inputPeak = std::max (inputPeak, peakOf (main.channels[ch], main.numSamples));
-    // Auto Gain compares this piece as it came in with what the Gate makes of it, before the Output section.
-    const bool measure = measuring();
-    if (measure)
-        autoGain.measureInput ({ main.channels, main.numChannels, main.numSamples });
-
     // The input as it came in, delayed by the latency into time with the Gate's output, for Global Bypass to play.
     const AudioBlock dryPiece { dryPointers.data(), main.numChannels, main.numSamples };
     for (int ch = 0; ch < main.numChannels; ++ch)
         std::copy (main.channels[ch], main.channels[ch] + main.numSamples, dryPiece.channels[ch]);
     dryDelay.process ({ dryPiece.channels, dryPiece.numChannels, dryPiece.numSamples }, dryPiece, gate.latencySamples());
 
+    input.process (main);
+    for (int ch = 0; ch < main.numChannels; ++ch)
+        inputPeak = std::max (inputPeak, peakOf (main.channels[ch], main.numSamples));
+    const bool measure = measuring();
+    if (measure)
+        autoGain.measureInput ({ main.channels, main.numChannels, main.numSamples });
+    // Reuse Key Listen scratch until the detector signal is collected below.
+    const AudioBlock parallel { heardPointers.data(), main.numChannels, main.numSamples };
+    parallelDelay.process ({ main.channels, main.numChannels, main.numSamples }, parallel, gate.latencySamples());
     gate.process (main, sidechain, [this] (double g) { smallestGain = std::min (smallestGain, g); });
 
+    plugkit::crossfade (dryShare, main, { parallel.channels, parallel.numChannels, parallel.numSamples });
     // The key, as the Gate heard it, from the input before it changed it: each main channel plays the detection channel
     // it follows, a mono key on both, and a stereo key on a mono track as the average of its two. The Gate's detection
     // signal ran ahead of the audio by its Gate Lookahead; delayed by the rest of the latency, it plays in time.

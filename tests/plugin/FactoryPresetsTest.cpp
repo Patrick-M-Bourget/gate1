@@ -100,6 +100,9 @@ TEST_CASE ("Every Factory Preset loads and restores each parameter exactly, and 
         }
 
         moveEverything (processor);
+        std::map<juce::String, float> trims;
+        for (auto id : { "input_gain", "input_pan", "output_gain", "output_pan", "phase_invert", "pan_mode" })
+            trims[id] = plainValue (*parameter (processor, id));
         REQUIRE (session.loadPreset (preset.preset, preset.name));
         CHECK (session.loadedPresetName() == preset.name);
         for (auto* raw : processor.getParameters())
@@ -109,7 +112,9 @@ TEST_CASE ("Every Factory Preset loads and restores each parameter exactly, and 
                 continue;
             CAPTURE (p->getParameterID());
             const auto found = settings.find (p->getParameterID());
-            const float expected = found != settings.end() ? found->second : plainDefault (*p);
+            const auto trim = trims.find (p->getParameterID());
+            const float expected = trim != trims.end() ? trim->second
+                                  : found != settings.end() ? found->second : plainDefault (*p);
             const float loaded = plainValue (*p);
             if (std::isinf (expected))
                 CHECK (std::isinf (loaded));

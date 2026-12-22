@@ -17,7 +17,6 @@ staple::ChoiceChip::Config sourceChipConfig (PluginProcessor& processor)
     return plugkit::ui::FooterSelector::presetChoice (config);
 }
 
-// eq1's output popover, with no Output Meter toggle (gate1's meters always show), and Auto Gain's tooltip for a gate.
 plugkit::ui::OutputPopover::Options outputPopoverOptions()
 {
     plugkit::ui::OutputPopover::Options options;

@@ -47,7 +47,7 @@ TEST_CASE ("A saved session restores every parameter in a new instance")
         { ids::keyHighPassOnId, 1.0f },    { ids::keyHighPassId, 180.0f },   { ids::keyLowPassOnId, 1.0f },
         { ids::keyLowPassId, 6000.0f },    { ids::keyFilterSlopeId, 2.0f },  { ids::outputGainId, -7.5f },
         { ids::outputPanId, -40.0f },     { ids::panModeId, 1.0f },        { ids::phaseInvertId, 1.0f },     { ids::autoGainId, 1.0f },
-        { ids::globalBypassId, 1.0f },
+        { ids::globalBypassId, 1.0f }, { "input_gain", -3.0f }, { "input_pan", 50.0f }, { "mix", 37.0f },
     };
     host::TemporaryProcessor saved;
     for (const auto& [id, plain] : values)
@@ -122,7 +122,7 @@ TEST_CASE ("A state of another plugin's type changes nothing")
     CHECK_THAT (value (processor, gate1::parameters::outputGainId), Catch::Matchers::WithinAbs (3.0f, 1.0e-4f));
 }
 
-TEST_CASE ("Every Factory Preset is bundled, and Default loads with Output Gain at 0 dB")
+TEST_CASE ("Every Factory Preset is bundled, and Default preserves Output Gain")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
     host::TemporaryProcessor processor;
@@ -135,7 +135,7 @@ TEST_CASE ("Every Factory Preset is bundled, and Default loads with Output Gain 
     const auto found = std::find_if (factory.begin(), factory.end(), [] (const auto& preset) { return preset.name == "Default"; });
     REQUIRE (found != factory.end());
     REQUIRE (session.loadPreset (found->preset, found->name));
-    CHECK (value (processor, gate1::parameters::outputGainId) == 0.0f);
+    CHECK_THAT (value (processor, gate1::parameters::outputGainId), Catch::Matchers::WithinAbs (6.0f, 1.e-4f));
     CHECK (session.loadedPresetName() == "Default");
 }
 
