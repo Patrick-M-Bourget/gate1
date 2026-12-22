@@ -41,11 +41,11 @@ Footer::Footer (PluginProcessor& p)
 {
     staple::setHelp (source, "Resets timing, Ratio, Knee, Hysteresis and filters. Turns Lookahead off. Keeps Threshold and Depth.", "Source");
     staple::setHelp (key, "Listen to this track or a sidechain. No bus? Enable the sidechain in your DAW or Gate stays open.", "Key");
+    addLeft (key);
     addLeft (source);
     character.mount (*this);
     staple::setHelp (mode, "Gate cuts the gaps. Duck turns the sound down while the key plays.", "Gate Mode");
     addLeft (mode);
-    addLeft (key);
     ahead.mount (*this);
 }
 

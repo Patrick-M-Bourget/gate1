@@ -217,7 +217,10 @@ void Body::tick (double)
 
     attackKnob->repaint();
     releaseKnob->repaint();
-    if (detector.listen.getToggleState() != settings.keyListen)
+    const bool missingKey = settings.detectionSource == plugkit::dynamics::DetectionSource::External && processor.getChannelCountOfBus (true, 1) == 0;
+    if (! plugkit::ui::detector::updateAuditionAvailability (detector.listen, settings.globalBypass, missingKey))
+        detector.releaseListen();
+    else if (detector.listen.getToggleState() != settings.keyListen)
         detector.listen.setToggleState (settings.keyListen, juce::dontSendNotification);
 }
 

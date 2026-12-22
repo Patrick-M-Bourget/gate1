@@ -110,7 +110,6 @@ TEST_CASE ("One panel exposes timing, the main controls and detection, with the 
     CHECK (footerOf (host).character.readout.getButtonText() == "Character    Balanced");
     CHECK_FALSE (body.keyFilterSlopeSwitch().isShowing());
     CHECK (body.kneeRing().isShowing());
-    CHECK_FALSE (body.keyHighPassButton().isShowing());
     CHECK (footerOf (host).modeSelector().isShowing());
     CHECK (body.levelGraph().getBounds().contains (body.timingInset().getBounds()));
     CHECK (body.depthLine().getBounds() == body.levelGraph().getBounds());
@@ -138,8 +137,6 @@ TEST_CASE ("The side controls align their faces and labels around the hairline K
     CHECK (body.holdRing().getStyle() == staple::ParameterRing::Style::hairline);
     CHECK (body.holdRing().getBounds() == release.knob().getBounds());
     CHECK (footerOf (host).ahead.power.getIcon() == Icon::power);
-    CHECK (body.keyHighPassButton().getTitle() == "Low Cut");
-    CHECK (body.keyLowPassButton().getTitle() == "High Cut");
 }
 
 TEST_CASE ("In the control row, every other control moves its own host parameter")
@@ -161,7 +158,7 @@ TEST_CASE ("In the control row, every other control moves its own host parameter
     knee.setValue (knee.getMinimum(), juce::sendNotificationSync);
     CHECK_THAT (host.parameter (ids::kneeId).getValue(), WithinAbs (0.0, 1.0e-9));
     body.views().segment (1).onClick();
-    for (const auto* title : { "Low Cut", "High Cut", "Key Listen", "Gate Lookahead On" })
+    for (const auto* title : { "Key Listen", "Gate Lookahead On" })
     {
         CAPTURE (title);
         host.showing<juce::Component> (title);
@@ -189,22 +186,7 @@ TEST_CASE ("The main row reads Threshold and Depth to one decimal, as the Thresh
     CHECK (gate1::timeText (1200.0) == "1.20 s");
 }
 
-TEST_CASE ("The Key filters' buttons switch them on and off")
-{
-    Editor host;
-    auto& body = bodyOf (host);
-    body.views().segment (1).onClick();
-    host.settle();
-    CHECK_FALSE (body.keyHighPassButton().getToggleState());
-    click (body.keyHighPassButton());
-    host.settleUntil ([&] { return host.value (ids::keyHighPassOnId) > 0.5f; });
-    CHECK_THAT (host.value (ids::keyHighPassOnId), WithinAbs (1.0, 1.0e-9));
-    host.set (ids::keyLowPassOnId, 1.0f);
-    host.settleUntil ([&] { return body.keyLowPassButton().getToggleState(); });
-    CHECK (body.keyLowPassButton().getToggleState());
-}
-
-TEST_CASE ("Inactive Gate detector cuts can be selected but do not move or create an undo step")
+TEST_CASE ("Inactive Gate cuts select silently and activate on a keyboard nudge")
 {
     Editor host;
     auto& body = bodyOf (host);
@@ -221,13 +203,17 @@ TEST_CASE ("Inactive Gate detector cuts can be selected but do not move or creat
         const auto id = slot == 1 ? ids::keyHighPassId : ids::keyLowPassId;
         const auto original = host.value (id);
         const juce::Point<float> from { grid.xOf (original), grid.yOf (0) };
-        const auto to = from.translated (36.0f, 0.0f);
         plot->mouseDown (harness::mouseEvent (*plot, from, juce::ModifierKeys::leftButtonModifier, from));
-        plot->mouseDrag (harness::mouseEvent (*plot, to, juce::ModifierKeys::leftButtonModifier, from));
-        plot->mouseUp (harness::mouseEvent (*plot, to, {}, from));
+        plot->mouseUp (harness::mouseEvent (*plot, from, {}, from));
         CHECK (plot->selection() == std::set<int> { slot });
+        CHECK (history.undoSteps() == steps);
         REQUIRE (plot->keyPressed (juce::KeyPress (juce::KeyPress::rightKey)));
         plot->keyStateChanged (false);
+        CHECK (host.value (id) > original);
+        CHECK (host.value (slot == 1 ? ids::keyHighPassOnId : ids::keyLowPassOnId) > 0.5f);
+        REQUIRE (history.undoSteps() == steps + 1);
+        history.undo();
+        host.settle();
         CHECK_THAT (host.value (id), WithinAbs (original, 0.001));
         CHECK (host.value (slot == 1 ? ids::keyHighPassOnId : ids::keyLowPassOnId) < 0.5f);
         CHECK (history.undoSteps() == steps);
@@ -264,8 +250,6 @@ TEST_CASE ("Gate Source undo and redo restore timing, detector controls and repo
         host.processor.reportLatency();
         host.settle();
         CHECK (host.processor.getLatencySamples() == (chosen ? 0 : 480));
-        CHECK (body.keyHighPassButton().getToggleState() == chosen);
-        CHECK (body.keyLowPassButton().getToggleState() == ! chosen);
         CHECK (history.undoSteps() == steps + (chosen ? 1 : 0));
         for (auto setting : settings)
         {
@@ -287,8 +271,8 @@ TEST_CASE ("The shared EQ nodes edit only their own Gate key frequencies and und
     Editor host;
     auto& body = bodyOf (host);
     body.views().segment (1).onClick();
-    host.set (ids::keyHighPassOnId, 1.0f);
-    host.set (ids::keyLowPassOnId, 1.0f);
+    host.set (ids::keyHighPassOnId, 0.0f);
+    host.set (ids::keyLowPassOnId, 0.0f);
     host.set (ids::keyHighPassId, 100.0f);
     host.set (ids::keyLowPassId, 10000.0f);
     host.settle();
@@ -308,11 +292,14 @@ TEST_CASE ("The shared EQ nodes edit only their own Gate key frequencies and und
         plot->mouseDown (harness::mouseEvent (*plot, from, juce::ModifierKeys::leftButtonModifier, from));
         plot->mouseDrag (harness::mouseEvent (*plot, to, juce::ModifierKeys::leftButtonModifier, from));
         plot->mouseUp (harness::mouseEvent (*plot, to, {}, from));
+        CHECK (host.value (low ? ids::keyHighPassOnId : ids::keyLowPassOnId) > 0.5f);
+        CHECK (host.value (low ? ids::keyLowPassOnId : ids::keyHighPassOnId) < 0.5f);
         REQUIRE (history.undoSteps() == steps + 1);
         CHECK_THAT (host.value (id), WithinAbs (grid.frequencyAt (to.x), 0.1));
         CHECK_THAT (host.value (other), WithinAbs (untouched, 0.1));
         history.undo();
         host.settle();
+        CHECK (host.value (low ? ids::keyHighPassOnId : ids::keyLowPassOnId) < 0.5f);
         CHECK_THAT (host.value (id), WithinAbs (original, 0.1));
     }
 }
@@ -392,12 +379,8 @@ TEST_CASE ("The default gate fits one continuous row and keeps Threshold centred
         }
         CHECK (body.keyListenButton().getRight() <= body.keyFilterSlopeSwitch().getX());
         body.views().segment (1).onClick();
-        for (auto* button : { &body.keyHighPassButton(), &body.keyLowPassButton() })
-        {
-            CHECK (button->isShowing());
-            CHECK (button->getBottom() <= 40);
-            CHECK (body.getComponentAt (inBody (*button).getCentre()) == button);
-        }
+        CHECK (body.keyFilterSlopeSwitch().isShowing());
+        CHECK (body.keyFilterSlopeSwitch().getBottom() <= 40);
         body.views().segment (0).onClick();
         CHECK (body.timingInset().getBottom() < strip.getY());
     }
@@ -562,7 +545,7 @@ TEST_CASE ("Every control says what it does in the help strip, and its buttons p
     CHECK (helpOf (body.keyListenButton()).text == "Hold to hear the detector. Release to return to the mix. With focus, hold Space.");
     CHECK (helpOf (footerOf (host).modeSelector()).text.startsWith ("Gate cuts the gaps."));
     CHECK (helpOf (body.keyFilterSlopeSwitch()).text == "Enable a cut to set the slope shared by both filters.");
-    for (auto* button : std::initializer_list<juce::Button*> { &body.keyHighPassButton(), &body.keyLowPassButton(), &body.keyListenButton(), &footerOf (host).ahead.power })
+    for (auto* button : std::initializer_list<juce::Button*> { &body.keyListenButton(), &footerOf (host).ahead.power })
         CHECK (button->getTooltip().isEmpty());
 }
 
@@ -954,4 +937,22 @@ TEST_CASE ("Gate Knee is on Gate Ratio's ring, filled from the sweep's start, an
     CHECK_THAT (host.value (ids::kneeId), WithinAbs (6.0, 1.0e-3));
     CHECK_THAT (host.value (ids::ratioId), WithinAbs (ratioBefore, 1.0e-6));
     CHECK (ring.ringValue().startsWith ("6"));
+}
+
+TEST_CASE ("Key Listen releases on Global Bypass and requires a fresh press when enabled")
+{
+    Editor host;
+    auto& listen = bodyOf (host).keyListenButton();
+    host.settle();
+    listen.setState (juce::Button::buttonDown);
+    REQUIRE (host.processor.keyListen());
+    host.set (ids::globalBypassId, 1.0f);
+    host.settleUntil ([&] { return ! listen.isEnabled(); });
+    CHECK_FALSE (listen.isEnabled());
+    CHECK_FALSE (host.processor.keyListen());
+    host.set (ids::globalBypassId, 0.0f);
+    host.settleUntil ([&] { return listen.isEnabled(); });
+    CHECK (listen.isEnabled());
+    CHECK_FALSE (listen.getToggleState());
+    CHECK_FALSE (host.processor.keyListen());
 }

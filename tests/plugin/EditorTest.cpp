@@ -56,7 +56,7 @@ TEST_CASE ("The Output readout reads Output Gain, and greys out under Global Byp
     CHECK (output.isNotApplied());
 }
 
-TEST_CASE ("The footer is laid out as every plugin's: Input, Source, Mode, Key and Lookahead, then Output and UI Scale")
+TEST_CASE ("The footer is laid out as every plugin's: Input, Key, Source, Character, Mode and Lookahead, then Output and UI Scale")
 {
     namespace footer = staple::tokens::footer;
     Editor host;
@@ -72,21 +72,21 @@ TEST_CASE ("The footer is laid out as every plugin's: Input, Source, Mode, Key a
         CHECK (c->getHeight() == footer::itemHeight);
     }
     CHECK (bar.inputReadout().getX() == footer::inset);
-    CHECK (bar.sourceSelector().getX() == bar.inputReadout().getRight() + footer::gap);
+    CHECK (bar.keySelector().getX() == bar.inputReadout().getRight() + footer::gap);
     // On the right: the Output readout, then UI Scale at the far right.
     CHECK (bar.outputReadout().getRight() + footer::gap == bar.uiScaleMenu().getX());
     CHECK (bar.uiScaleMenu().getRight() == bar.getWidth() - footer::inset);
     CHECK (bar.character.readout.getX() == bar.sourceSelector().getRight() + footer::gap);
     CHECK (bar.modeSelector().getX() == bar.character.readout.getRight() + footer::gap);
-    CHECK (bar.keySelector().getX() == bar.modeSelector().getRight() + footer::gap);
-    CHECK (bar.keySelector().getRight() <= bar.ahead.power.getX());
+    CHECK (bar.sourceSelector().getX() == bar.keySelector().getRight() + footer::gap);
+    CHECK (bar.modeSelector().getRight() <= bar.ahead.power.getX());
     CHECK (bar.ahead.power.getRight() <= bar.ahead.time.getX());
     CAPTURE (bar.sourceSelector().getWidth(), bar.modeSelector().getWidth(), bar.keySelector().getWidth(),
              bar.character.readout.getWidth(), bar.ahead.time.getWidth());
     CHECK (bar.ahead.time.getRight() < bar.outputReadout().getX());
     CHECK (bar.keySelector().getRight() < bar.outputReadout().getX());
-    // Tab: Source, Key, Output.
-    CHECK (bar.sourceSelector().getExplicitFocusOrder() < bar.keySelector().getExplicitFocusOrder());
+    // Tab: Key, Source, Output.
+    CHECK (bar.keySelector().getExplicitFocusOrder() < bar.sourceSelector().getExplicitFocusOrder());
     CHECK (bar.keySelector().getExplicitFocusOrder() < bar.outputReadout().getExplicitFocusOrder());
 }
 

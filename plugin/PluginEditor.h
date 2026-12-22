@@ -11,12 +11,8 @@
 namespace gate1
 {
 
-// The footer along the editor's bottom, plugkit's footer row (PluginFooter), starting with
-// the Gate Source selector, "Source" with "Drums" in its box (FooterSelector), opening
-// a menu of the Sources, a pick writing that sound's starting settings (PluginProcessor::chooseSource) as one undo
-// step, then the Key selector, "Key" with "Internal" or "External": where the gate listens, this track or the DAW's
-// sidechain. The Output readout, draggable as Output Gain, which opens eq1's output popover (plugkit-ui's OutputPopover: Output Gain, Pan
-// Mode, Output Pan, Phase Invert and Auto Gain), and the UI Scale menu. It reads the processor on the editor's tick.
+// Key follows Input. Source recalls the starting settings as one undo step.
+// Character, Gate Mode and Lookahead precede the standard Output and UI Scale controls.
 class Footer final : public plugkit::ui::PluginFooter
 {
 public:
