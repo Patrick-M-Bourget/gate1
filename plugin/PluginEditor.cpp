@@ -35,12 +35,12 @@ Footer::Footer (PluginProcessor& p)
     : PluginFooter (p, p.parameterState(), p.session(), footerConfig (p)),
       source (*p.parameterState().getParameter (parameters::sourceId), p.session().editHistory(), "Source", sourceChipConfig (p)),
       mode (*p.parameterState().getParameter (parameters::gateModeId), p.session().editHistory(), "Mode"),
-      key (*p.parameterState().getParameter (parameters::detectionSourceId), p.session().editHistory(), "Key"),
+      key (*p.parameterState().getParameter (parameters::detectionSourceId), p.session().editHistory(), "Key", plugkit::ui::FooterSelector::sidechainKey (p)),
       character (*p.parameterState().getParameter (parameters::characterId)),
       ahead (*p.parameterState().getParameter (parameters::lookaheadOnId), *p.parameterState().getParameter (parameters::lookaheadId))
 {
     staple::setHelp (source, "Resets timing, Ratio, Knee, Hysteresis and filters. Turns Lookahead off. Keeps Threshold and Depth.", "Source");
-    staple::setHelp (key, "Listen to this track, or to a sidechain from your DAW.", "Key");
+    staple::setHelp (key, "Listen to this track or a sidechain. No bus? Enable the sidechain in your DAW or Gate stays open.", "Key");
     addLeft (source);
     character.mount (*this);
     staple::setHelp (mode, "Gate cuts the gaps. Duck turns the sound down while the key plays.", "Gate Mode");

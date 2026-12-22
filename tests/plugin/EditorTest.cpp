@@ -100,7 +100,7 @@ TEST_CASE ("The footer's Key selector picks where the gate listens, one undo ste
     CHECK (chip.isShowing());
     CHECK (selector.getLabel() == "Key");
     CHECK (chip.getButtonText() == "Internal");
-    CHECK (staple::helpAt (&selector, &editor).text == "Listen to this track, or to a sidechain from your DAW.");
+    CHECK (staple::helpAt (&selector, &editor).text.contains ("Gate stays open"));
     const int steps = host.processor.session().editHistory().undoSteps();
     chip.pick (1);
     host.settleUntil ([&] { return chip.getButtonText() == "External"; });
@@ -114,6 +114,21 @@ TEST_CASE ("The footer's Key selector picks where the gate listens, one undo ste
     host.set (ids::detectionSourceId, 1.0f);
     host.settleUntil ([&] { return chip.getButtonText() == "External"; });
     CHECK (chip.getButtonText() == "External");
+    const int ideal = selector.getIdealWidth();
+    auto* bus = host.processor.getBus (true, 1);
+    REQUIRE (bus != nullptr);
+    REQUIRE (bus->enable (false));
+    REQUIRE (host.settleUntil ([&] { return chip.getButtonText() == "No bus"; }));
+    CHECK (selector.getIdealWidth() == ideal);
+    const auto menu = chip.menu();
+    REQUIRE (menu.getNumItems() == 2);
+    juce::PopupMenu::MenuItemIterator items (menu);
+    REQUIRE (items.next());
+    REQUIRE (items.next());
+    CHECK (items.getItem().text == "External (no sidechain bus)");
+    CHECK (host.value (ids::detectionSourceId) > 0.5f);
+    REQUIRE (bus->enable (true));
+    CHECK (host.settleUntil ([&] { return chip.getButtonText() == "External"; }));
 }
 
 TEST_CASE ("The header's power button switches Global Bypass, without moving the footer")
