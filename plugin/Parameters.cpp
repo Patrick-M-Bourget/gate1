@@ -116,6 +116,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     });
     plugkit::ui::addOutputParameters (layout);
     table::addTo (layout, { Bool { globalBypassId, "Global Bypass", defaults.globalBypass } });
+    plugkit::ui::addInputParameters (layout);
+    plugkit::ui::addMixParameter (layout);
     return layout;
 }
 
@@ -140,7 +142,10 @@ SettingsReader::SettingsReader (juce::AudioProcessorValueTreeState& parameters)
       keyLowPass (parameters.getRawParameterValue (keyLowPassId)),
       keyFilterSlope (parameters.getRawParameterValue (keyFilterSlopeId)),
       output (parameters),
-      globalBypass (parameters.getRawParameterValue (globalBypassId))
+      globalBypass (parameters.getRawParameterValue (globalBypassId)),
+      inputGain (parameters.getRawParameterValue ("input_gain")),
+      inputPan (parameters.getRawParameterValue ("input_pan")),
+      mix (parameters.getRawParameterValue ("mix"))
 {
 }
 
@@ -176,7 +181,10 @@ Settings SettingsReader::read() const
              .keyFilterSlope = parameterRanges::keyFilterSlopes[static_cast<std::size_t> (std::clamp (choice (keyFilterSlope), 0, 2))],
              .output = output.read(),
              .autoGain = output.autoGain(),
-             .globalBypass = on (globalBypass) };
+             .globalBypass = on (globalBypass),
+             .inputGainDb = plain (inputGain),
+             .inputPan = plain (inputPan) / 100.0,
+             .mix = plain (mix) / 100.0 };
 }
 
 } // namespace gate1::parameters

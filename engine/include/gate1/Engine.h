@@ -106,6 +106,9 @@ private:
     plugkit::dynamics::GateStage gate;
     plugkit::DelayLine keyDelay;           // delays the Gate's detection signal into time with the audio, for Key Listen
     plugkit::Smoother listenShare;         // 0 plays the audio, 1 the key
+    plugkit::InputStage input;
+    plugkit::Smoother dryShare;
+    plugkit::DelayLine parallelDelay;
     plugkit::OutputStage output;
     plugkit::MeasuredAutoGain autoGain;
     std::atomic<double> autoGainNow { 0.0 };

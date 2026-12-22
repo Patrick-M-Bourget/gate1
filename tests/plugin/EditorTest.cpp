@@ -56,7 +56,7 @@ TEST_CASE ("The Output readout reads Output Gain, and greys out under Global Byp
     CHECK (output.isNotApplied());
 }
 
-TEST_CASE ("The footer is laid out as every plugin's: Source, Mode, Key and Lookahead, then Output and UI Scale")
+TEST_CASE ("The footer is laid out as every plugin's: Input, Source, Mode, Key and Lookahead, then Output and UI Scale")
 {
     namespace footer = staple::tokens::footer;
     Editor host;
@@ -71,7 +71,8 @@ TEST_CASE ("The footer is laid out as every plugin's: Source, Mode, Key and Look
         CHECK (bar.getLocalBounds().contains (c->getBounds()));
         CHECK (c->getHeight() == footer::itemHeight);
     }
-    CHECK (bar.sourceSelector().getX() == footer::inset);
+    CHECK (bar.inputReadout().getX() == footer::inset);
+    CHECK (bar.sourceSelector().getX() == bar.inputReadout().getRight() + footer::gap);
     // On the right: the Output readout, then UI Scale at the far right.
     CHECK (bar.outputReadout().getRight() + footer::gap == bar.uiScaleMenu().getX());
     CHECK (bar.uiScaleMenu().getRight() == bar.getWidth() - footer::inset);
@@ -80,6 +81,8 @@ TEST_CASE ("The footer is laid out as every plugin's: Source, Mode, Key and Look
     CHECK (bar.keySelector().getX() == bar.modeSelector().getRight() + footer::gap);
     CHECK (bar.keySelector().getRight() <= bar.ahead.power.getX());
     CHECK (bar.ahead.power.getRight() <= bar.ahead.time.getX());
+    CAPTURE (bar.sourceSelector().getWidth(), bar.modeSelector().getWidth(), bar.keySelector().getWidth(),
+             bar.character.readout.getWidth(), bar.ahead.time.getWidth());
     CHECK (bar.ahead.time.getRight() < bar.outputReadout().getX());
     CHECK (bar.keySelector().getRight() < bar.outputReadout().getX());
     // Tab: Source, Key, Output.

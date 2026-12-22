@@ -1,5 +1,7 @@
 #pragma once
 
+#include "plugkit/InputStage.h"
+
 // What the Engine plays with: the settings the Plugin Shell reads from its host parameters once per block and hands to
 // the audio thread. Plain C++, as the whole Engine is.
 
@@ -95,6 +97,8 @@ struct Settings
     // Global Bypass, or the host's bypass: the output crossfades to the input as it is, while the Gate keeps working
     // underneath for the meters. With Gate Lookahead on it keeps its latency, so the bypassed audio stays in time.
     bool globalBypass = false;
+    double inputGainDb = 0, inputPan = 0;
+    double mix = 1;
 
 #if defined(__GNUC__)
     #pragma GCC diagnostic push
