@@ -101,6 +101,13 @@ void PluginProcessor::play (juce::AudioBuffer<float>& buffer, bool hostBypassed)
     // as Global Bypass.
     auto settings = heldSettings();
     settings.globalBypass = settings.globalBypass || hostBypassed;
+    // Release on the audio block that loses the key, even before the editor refreshes.
+    if (settings.keyListen && (settings.globalBypass
+        || (settings.detectionSource == plugkit::dynamics::DetectionSource::External && getChannelCountOfBus (true, 1) == 0)))
+    {
+        setKeyListen (false);
+        settings.keyListen = false;
+    }
     if (! publishedSincePrepare || settings != publishedSettings)
     {
         publishedSettings = settings;

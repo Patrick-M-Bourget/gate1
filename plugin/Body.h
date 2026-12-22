@@ -80,8 +80,6 @@ public:
     staple::Knob& knob (const juce::String& parameterId);
     LabelledKnob& sideKnob (const juce::String& parameterId);
     SegmentedSwitch& keyFilterSlopeSwitch() { return detector.slope; }
-    juce::Button& keyHighPassButton() { return detector.low.face(); }
-    juce::Button& keyLowPassButton() { return detector.high.face(); }
     staple::IconButton& keyListenButton() { return detector.listen; }
     staple::ParameterRing& holdRing() { return *hold; }
     SegmentedSwitch& views() { return detector.views; }

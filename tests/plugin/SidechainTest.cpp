@@ -111,6 +111,9 @@ TEST_CASE ("With the Sidechain disabled, External holds the Gate open")
     set (processor, gate1::parameters::detectionSourceId, 1.0f);
     processor.prepareToPlay (sampleRate, blockSize);
     CHECK (lastGain (processor, 0.0) == 1.0f);
+    processor.setKeyListen (true);
+    CHECK (lastGain (processor, 0.0) == 1.0f);
+    CHECK_FALSE (processor.keyListen());
 }
 
 TEST_CASE ("The reported latency follows the Gate Lookahead switch, from the host and from a restored session")
