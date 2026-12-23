@@ -59,6 +59,7 @@ public:
 
     // The settings for the next block onward. Audio thread; allocates nothing.
     void setSettings (const Settings& settings);
+    void clearAuditionFade() noexcept { listenShare.reset (0.0); }
     const Settings& settings() const { return current; }
 
     // Plays main in place, listening to the Sidechain's block (or none), which holds as many samples and 1 or 2

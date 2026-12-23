@@ -3,6 +3,8 @@
 #include "Parameters.h"
 #include "TemporaryProcessor.h"
 
+#include "plugkit/test/OfflineAudition.h"
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -203,4 +205,15 @@ TEST_CASE ("Key Listen is the editor's alone: no host parameter, and no saved se
     CHECK_FALSE (processor.keyListen());
     for (auto* parameter : processor.getParameters())
         CHECK_FALSE (parameter->getName (100).containsIgnoreCase ("Listen"));
+}
+
+TEST_CASE ("Offline audio excludes a held detector audition from the first sample and resumes it live")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    host::TemporaryProcessor processor;
+    const auto stereo = juce::AudioChannelSet::stereo();
+    REQUIRE (processor.setBusesLayout (layoutOf (stereo, stereo)));
+    processor.parameterState().getParameter (gate1::parameters::detectionSourceId)->setValueNotifyingHost (1.0f);
+    processor.setKeyListen (true);
+    plugkit::test::checkOfflineAudition (processor);
 }
