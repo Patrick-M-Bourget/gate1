@@ -937,6 +937,12 @@ TEST_CASE ("Gate Knee is on Gate Ratio's ring, filled from the sweep's start, an
     CHECK_THAT (host.value (ids::kneeId), WithinAbs (6.0, 1.0e-3));
     CHECK_THAT (host.value (ids::ratioId), WithinAbs (ratioBefore, 1.0e-6));
     CHECK (ring.ringValue().startsWith ("6"));
+    CHECK_FALSE (ratio.commitTypedText ("3 dB"));
+    REQUIRE (ratio.commitTypedText ("2.5:1"));
+    CHECK_THAT (host.value (ids::ratioId), WithinAbs (2.5, 1.0e-4));
+    REQUIRE (ratio.commitTypedText ("inf"));
+    CHECK (std::isinf (host.value (ids::ratioId)));
+    CHECK_THAT (host.value (ids::kneeId), WithinAbs (6.0, 1.0e-3));
 }
 
 TEST_CASE ("Key Listen releases on Global Bypass and requires a fresh press when enabled")
