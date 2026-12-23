@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Parameters.h"
-#include "Sources.h"
 #include "gate1/Engine.h"
 #include "plugkit/ui/ClipLights.h"
 #include "plugkit/ui/GateControls.h"
@@ -62,8 +61,8 @@ public:
 
     // The version of the saved state's format, and of a Preset's. Restoring a session or loading a Preset brings an
     // older one up to it one version at a time. Bump it, and add a step to the migration, whenever the format changes.
-    // Version 1 is the parameters' state with its version; version 2 adds A/B Compare.
-    static constexpr int stateVersion = 2;
+    // Version 1 is the parameters' state with its version; version 2 adds A/B Compare. Version 3 stores absolute times.
+    static constexpr int stateVersion = 3;
     // The window's logical size (as at 100% UI Scale), and its limits: at the minimum the header's groups fit.
     static constexpr plugkit::ui::Session::Window window { { plugkit::ui::gate::windowWidth, plugkit::ui::gate::windowHeight }, { plugkit::ui::gate::windowWidth, 600 }, { 2560, 1600 } };
 
@@ -107,14 +106,6 @@ public:
     int levelHistoryCapacity() const override { return engine.levelHistoryCapacity(); }
     // Auto Gain's correction now, in dB (Engine::autoGainDb). Any thread.
     double autoGainDb() const { return engine.autoGainDb(); }
-
-    // Picks a Gate Source: writes it and its starting settings (Sources.h), Gate Character at the middle of its path
-    // and the timing trims at none, as one undo step inside gestures. Message thread.
-    void chooseSource (Source source);
-    // The Gate Source and Gate Character the host parameters hold, and the timing Character gives before the trims.
-    Source heldSource() const;
-    double heldCharacter() const;
-    Timing heldUntrimmedTiming() const;
 
     // Global Bypass's raw value, which the Level and Gain Reduction Graph dims its Gain Reduction by.
     const std::atomic<float>& globalBypassValue() const { return *parameters.getRawParameterValue (parameters::globalBypassId); }

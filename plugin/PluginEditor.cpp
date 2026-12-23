@@ -8,15 +8,6 @@ namespace gate1
 
 namespace
 {
-staple::ChoiceChip::Config sourceChipConfig (PluginProcessor& processor)
-{
-    const auto names = sourceNames();
-    staple::ChoiceChip::Config config;
-    config.text = [names] (int choice) { return names[choice]; };
-    config.choose = [&processor] (int choice) { processor.chooseSource (static_cast<Source> (choice)); };
-    return plugkit::ui::FooterSelector::presetChoice (config);
-}
-
 plugkit::ui::OutputPopover::Options outputPopoverOptions()
 {
     plugkit::ui::OutputPopover::Options options;
@@ -33,15 +24,13 @@ plugkit::ui::PluginFooter::Config footerConfig (PluginProcessor& p)
 
 Footer::Footer (PluginProcessor& p)
     : PluginFooter (p, p.parameterState(), p.session(), footerConfig (p)),
-      source (*p.parameterState().getParameter (parameters::sourceId), p.session().editHistory(), plugkit::ui::gate::setupLabel, sourceChipConfig (p)),
+      ahead (*p.parameterState().getParameter (parameters::lookaheadOnId), *p.parameterState().getParameter (parameters::lookaheadId)),
       mode (*p.parameterState().getParameter (parameters::gateModeId), p.session().editHistory(), ""),
-      key (*p.parameterState().getParameter (parameters::detectionSourceId), p.session().editHistory(), "Key", plugkit::ui::FooterSelector::sidechainKey (p)),
-      character (*p.parameterState().getParameter (parameters::characterId)),
-      ahead (*p.parameterState().getParameter (parameters::lookaheadOnId), *p.parameterState().getParameter (parameters::lookaheadId))
+      key (*p.parameterState().getParameter (parameters::detectionSourceId), p.session().editHistory(), "Key", plugkit::ui::FooterSelector::sidechainKey (p))
 {
     staple::setHelp (key, "Listen to this track or a sidechain. No bus? Enable the sidechain in your DAW or Gate stays open.", "Key");
     addLeft (key);
-    plugkit::ui::gate::mountSettings (*this, ahead, source, character, mode);
+    plugkit::ui::gate::mountSettings (*this, ahead, mode);
 }
 
 PluginEditor::PluginEditor (PluginProcessor& p)

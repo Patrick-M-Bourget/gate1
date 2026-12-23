@@ -11,22 +11,19 @@
 namespace gate1
 {
 
-// Key follows Input. Setup recalls the starting settings as one undo step.
 // The right group is shared with the Gallery through gate::mountSettings.
 class Footer final : public plugkit::ui::PluginFooter
 {
 public:
     explicit Footer (PluginProcessor& processor);
 
-    plugkit::ui::FooterSelector& sourceSelector() { return source; }
     plugkit::ui::FooterSelector& keySelector() { return key; }
 
-private:
-    plugkit::ui::FooterSelector source, mode, key;
-public:
     plugkit::ui::FooterSelector& modeSelector() { return mode; }
-    plugkit::ui::gate::Character character;
     plugkit::ui::gate::Lookahead ahead;
+
+private:
+    plugkit::ui::FooterSelector mode, key;
 };
 
 // gate1's editor: plugkit's Editor Shell (the header, the Preset browser, A/B Compare, undo and redo, the UI Scale

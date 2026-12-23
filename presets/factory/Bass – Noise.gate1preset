@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<gate1 version="2">
-  <PARAM id="gate_source" value="3.0"/>
-  <PARAM id="gate_character" value="0.5"/>
+<gate1 version="3">
+  <PARAM id="gate_attack" value="1.0"/>
+  <PARAM id="gate_hold" value="60.0"/>
+  <PARAM id="gate_release" value="250.0"/>
   <PARAM id="gate_threshold" value="-50.0"/>
   <PARAM id="gate_range" value="60.0"/>
   <PARAM id="gate_hysteresis" value="8.0"/>

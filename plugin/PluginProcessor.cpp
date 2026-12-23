@@ -3,11 +3,11 @@
 #include "FactoryPresets.h"
 #include "PluginEditor.h"
 
+#include "plugkit/GateSource.h"
 #include "plugkit/NoSubnormals.h"
-#include "plugkit/ui/SetTogether.h"
 
+#include <cmath>
 #include <utility>
-#include <vector>
 
 namespace gate1
 {
@@ -16,6 +16,30 @@ namespace
 {
 
 const juce::Identifier versionProperty { "version" };
+// Before version 3, timing was a source-specific curve plus three logarithmic trims.
+// Convert each snapshot independently so switching A/B or comparing a preset stays accurate.
+void migrateTiming (juce::ValueTree snapshot)
+{
+    namespace legacy = plugkit::gateSource;
+    const auto take = [&snapshot] (const char* id, double fallback = 0.0) {
+        const auto entry = snapshot.getChildWithProperty ("id", id);
+        if (! entry.isValid()) return fallback;
+        const double value = entry.getProperty ("value", fallback);
+        snapshot.removeChild (entry, nullptr);
+        return std::isfinite (value) ? value : fallback;
+    };
+    const auto index = std::lround (std::clamp (take ("gate_source"), 0.0, static_cast<double> (legacy::sourceCount - 1)));
+    const auto timing = legacy::timingAt (static_cast<legacy::Source> (index), take ("gate_character", 0.5));
+    const auto convert = [&] (const char* id, const char* oldId, double baseMs, ParameterRange range) {
+        const double factor = std::pow (4.0, std::clamp (take (oldId), -1.0, 1.0));
+        if (! snapshot.getChildWithProperty ("id", id).isValid())
+            snapshot.appendChild (juce::ValueTree ("PARAM", { { "id", id }, { "value", std::clamp (baseMs * factor, range.low, range.high) } }), nullptr);
+    };
+    convert (parameters::attackId, "gate_attack_trim", timing.attackMs, parameterRanges::attack);
+    convert (parameters::holdId, "gate_hold_trim", timing.holdMs, parameterRanges::hold);
+    convert (parameters::releaseId, "gate_release_trim", timing.releaseMs, parameterRanges::release);
+}
+
 // Brings a saved state, or a Preset, from an older version up to stateVersion, one version at a time.
 void migrate (juce::ValueTree& state)
 {
@@ -27,6 +51,14 @@ void migrate (juce::ValueTree& state)
     {
         state.appendChild (plugkit::ui::ABCompare::initialState(), nullptr);
         state.setProperty (versionProperty, 2, nullptr);
+    }
+    if (version < 3)
+    {
+        migrateTiming (state);
+        for (const auto& child : state.getChildWithName (plugkit::ui::ABCompare::stateType))
+            if (child.hasType ("Side") || child.hasType ("LoadedPreset"))
+                migrateTiming (child);
+        state.setProperty (versionProperty, 3, nullptr);
     }
 }
 
@@ -153,53 +185,6 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (const double sampleRate = preparedSampleRate; sampleRate > 0.0)
         latency.reportNow (gate1::latencySamples (reader.read().lookaheadOn, sampleRate));
 }
-
-// ---- Gate Source and Character ----
-
-void PluginProcessor::chooseSource (Source source)
-{
-    // A setup describes the starting response. Re-selecting it must leave
-    // the user's edits alone, including picks from linked Gallery studies.
-    if (source == heldSource()) return;
-    const auto& s = settingsOf (source);
-    const std::vector<std::pair<const char*, double>> writes {
-        { parameters::sourceId, static_cast<double> (source) },
-        { parameters::characterId, defaultCharacter },
-        { parameters::attackTrimId, 0.0 },
-        { parameters::holdTrimId, 0.0 },
-        { parameters::releaseTrimId, 0.0 },
-        { parameters::ratioId, s.ratio },
-        { parameters::kneeId, s.kneeDb },
-        { parameters::hysteresisId, s.hysteresisDb },
-        { parameters::keyHighPassOnId, s.keyHighPassOn ? 1.0 : 0.0 },
-        { parameters::keyHighPassId, s.keyHighPassHz },
-        { parameters::keyLowPassOnId, s.keyLowPassOn ? 1.0 : 0.0 },
-        { parameters::keyLowPassId, s.keyLowPassHz },
-        // Each Source's key filters are tuned at the gentlest Key Filter Slope, 12 dB/oct.
-        { parameters::keyFilterSlopeId, 0.0 },
-        { parameters::lookaheadOnId, 0.0 },
-    };
-    std::vector<plugkit::ui::NewValue> values;
-    for (const auto& [id, plain] : writes)
-    {
-        auto* parameter = parameters.getParameter (id);
-        values.push_back ({ parameter, parameter->convertTo0to1 (static_cast<float> (plain)) });
-    }
-    // One transaction around the gestures, so the pick is one undo step however the host orders them.
-    sessionState.editHistory().beginTransaction();
-    plugkit::ui::setTogether (values);
-    sessionState.editHistory().endTransaction();
-}
-
-Source PluginProcessor::heldSource() const
-{
-    const int index = juce::roundToInt (parameters.getRawParameterValue (parameters::sourceId)->load());
-    return static_cast<Source> (juce::jlimit (0, sourceCount - 1, index));
-}
-
-double PluginProcessor::heldCharacter() const { return static_cast<double> (parameters.getRawParameterValue (parameters::characterId)->load()); }
-
-Timing PluginProcessor::heldUntrimmedTiming() const { return reader.untrimmed(); }
 
 } // namespace gate1
 
