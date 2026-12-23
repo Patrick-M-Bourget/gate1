@@ -158,6 +158,9 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
 
 void PluginProcessor::chooseSource (Source source)
 {
+    // A setup describes the starting response. Re-selecting it must leave
+    // the user's edits alone, including picks from linked Gallery studies.
+    if (source == heldSource()) return;
     const auto& s = settingsOf (source);
     const std::vector<std::pair<const char*, double>> writes {
         { parameters::sourceId, static_cast<double> (source) },
