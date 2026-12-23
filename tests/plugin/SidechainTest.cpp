@@ -43,14 +43,15 @@ void playBlock (juce::AudioProcessor& processor)
 
 // Plays a second of a quiet 1 kHz sine on the main bus, with a 100 Hz sine of sidechainAmplitude on the Sidechain
 // (when it has channels), and returns the main bus's last sample over the input's.
-float lastGain (juce::AudioProcessor& processor, double sidechainAmplitude)
+float lastGain (gate1::PluginProcessor& processor, double sidechainAmplitude)
 {
     const int mainChannels = processor.getMainBusNumInputChannels();
     const int sidechainChannels = processor.getChannelCountOfBus (true, 1);
     juce::AudioBuffer<float> buffer (std::max (processor.getTotalNumInputChannels(), processor.getTotalNumOutputChannels()), blockSize);
     juce::MidiBuffer midi;
     float in = 0.0f, out = 0.0f;
-    for (int block = 0, n = 0; block < static_cast<int> (sampleRate) / blockSize; ++block)
+    constexpr int blocks = static_cast<int> (sampleRate) / blockSize;
+    for (int block = 0, n = 0; block < blocks; ++block)
     {
         buffer.clear();
         for (int i = 0; i < blockSize; ++i, ++n)
@@ -61,6 +62,8 @@ float lastGain (juce::AudioProcessor& processor, double sidechainAmplitude)
             for (int ch = 0; ch < sidechainChannels; ++ch)
                 buffer.setSample (mainChannels + ch, i, static_cast<float> (sidechainAmplitude * std::sin (2.0 * std::numbers::pi * 100.0 * n / sampleRate)));
         }
+        // Keep the meter tap for the final settled block even on a short history ring.
+        if (block == blocks - 1) processor.skipLevels();
         processor.processBlock (buffer, midi);
         out = buffer.getSample (0, blockSize - 1);
     }
@@ -114,6 +117,37 @@ TEST_CASE ("With the Sidechain disabled, External holds the Gate open")
     processor.setKeyListen (true);
     CHECK (lastGain (processor, 0.0) == 1.0f);
     CHECK_FALSE (processor.keyListen());
+}
+
+TEST_CASE ("External key routing distinguishes silence from a missing bus in both Gate and Duck on audio and GR")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    const auto stereo = juce::AudioChannelSet::stereo();
+    const bool duck = GENERATE (false, true);
+    CAPTURE (duck);
+    host::TemporaryProcessor processor;
+    set (processor, gate1::parameters::gateModeId, duck ? 1.0f : 0.0f);
+    set (processor, gate1::parameters::detectionSourceId, 1.0f);
+    auto connect = [&] (bool connected) {
+        REQUIRE (processor.setBusesLayout (layoutOf (stereo, connected ? stereo : juce::AudioChannelSet::disabled())));
+        processor.prepareToPlay (sampleRate, blockSize);
+    };
+    auto checkGain = [&] (double send, bool attenuated) {
+        CAPTURE (send, attenuated);
+        CHECK_THAT (lastGain (processor, send), Catch::Matchers::WithinRel (attenuated ? 0.01f : 1.0f, 0.01f));
+        gate1::LevelRecord record;
+        REQUIRE (processor.readLevels (&record, 1) == 1);
+        CHECK_THAT (record.gainReductionDb, Catch::Matchers::WithinAbs (attenuated ? 40.0 : 0.0, 0.1));
+    };
+    connect (true);
+    checkGain (0.5, duck);
+    checkGain (0.0, ! duck);
+    processor.releaseResources();
+    connect (false);
+    checkGain (0.0, false);
+    processor.releaseResources();
+    connect (true);
+    checkGain (0.5, duck);
 }
 
 TEST_CASE ("The reported latency follows the Gate Lookahead switch, from the host and from a restored session")
