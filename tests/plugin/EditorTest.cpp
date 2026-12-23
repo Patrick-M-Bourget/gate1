@@ -56,38 +56,39 @@ TEST_CASE ("The Output readout reads Output Gain, and greys out under Global Byp
     CHECK (output.isNotApplied());
 }
 
-TEST_CASE ("The footer is laid out as every plugin's: Input, Key, Source, Character, Mode and Lookahead, then Output and UI Scale")
+TEST_CASE ("Key follows Input and the Gate settings lead into Output in visual and keyboard order")
 {
     namespace footer = staple::tokens::footer;
     Editor host;
-    auto& editor = dynamic_cast<gate1::PluginEditor&> (*host.editor);
-    auto& bar = editor.footer();
-    for (juce::Component* c : { static_cast<juce::Component*> (&bar.sourceSelector()),
-                                static_cast<juce::Component*> (&bar.keySelector()), static_cast<juce::Component*> (&bar.outputReadout()),
-                                static_cast<juce::Component*> (&bar.uiScaleMenu()) })
+    auto& bar = dynamic_cast<gate1::PluginEditor&> (*host.editor).footer();
+    host.settle();
+    juce::Component* previous = nullptr;
+    for (auto* item : std::initializer_list<juce::Component*> {
+             &bar.inputReadout(), &bar.keySelector(), &bar.ahead.power, &bar.ahead.time, &bar.sourceSelector(),
+             &bar.character.readout, &bar.modeSelector(), &bar.outputReadout(), &bar.uiScaleMenu() })
     {
-        CAPTURE (c->getName());
-        CHECK (c->isShowing());
-        CHECK (bar.getLocalBounds().contains (c->getBounds()));
-        CHECK (c->getHeight() == footer::itemHeight);
+        CAPTURE (item->getName(), item->getX(), item->getWidth());
+        CHECK (item->isShowing());
+        CHECK (bar.getLocalBounds().contains (item->getBounds()));
+        CHECK (item->getHeight() == footer::itemHeight);
+        if (previous != nullptr)
+        {
+            const auto gap = item->getX() - previous->getRight();
+            CHECK (gap >= 4);
+            if (item != &bar.ahead.power)
+                CHECK (gap <= footer::gap);
+            CHECK (item->getExplicitFocusOrder() > previous->getExplicitFocusOrder());
+        }
+        previous = item;
     }
     CHECK (bar.inputReadout().getX() == footer::inset);
     CHECK (bar.keySelector().getX() == bar.inputReadout().getRight() + footer::gap);
-    // On the right: the Output readout, then UI Scale at the far right.
-    CHECK (bar.outputReadout().getRight() + footer::gap == bar.uiScaleMenu().getX());
     CHECK (bar.uiScaleMenu().getRight() == bar.getWidth() - footer::inset);
-    CHECK (bar.character.readout.getX() == bar.sourceSelector().getRight() + footer::gap);
-    CHECK (bar.modeSelector().getX() == bar.character.readout.getRight() + footer::gap);
-    CHECK (bar.sourceSelector().getX() == bar.keySelector().getRight() + footer::gap);
-    CHECK (bar.modeSelector().getRight() <= bar.ahead.power.getX());
-    CHECK (bar.ahead.power.getRight() <= bar.ahead.time.getX());
-    CAPTURE (bar.sourceSelector().getWidth(), bar.modeSelector().getWidth(), bar.keySelector().getWidth(),
-             bar.character.readout.getWidth(), bar.ahead.time.getWidth());
-    CHECK (bar.ahead.time.getRight() < bar.outputReadout().getX());
-    CHECK (bar.keySelector().getRight() < bar.outputReadout().getX());
-    // Tab: Key, Source, Output.
-    CHECK (bar.keySelector().getExplicitFocusOrder() < bar.sourceSelector().getExplicitFocusOrder());
-    CHECK (bar.keySelector().getExplicitFocusOrder() < bar.outputReadout().getExplicitFocusOrder());
+    for (auto* selector : { &bar.keySelector(), &bar.sourceSelector(), &bar.modeSelector() })
+        CHECK (selector->getWidth() == selector->getIdealWidth());
+    CHECK (bar.modeSelector().getLabel().isEmpty());
+    CHECK (bar.modeSelector().chip().getTitle() == "Gate Mode");
+    CHECK (bar.modeSelector().chip().getButtonText() == "Gate");
 }
 
 TEST_CASE ("The footer's Key selector picks where the gate listens, one undo step, and follows the host")
@@ -161,7 +162,7 @@ TEST_CASE ("Cmd-B toggles Global Bypass, as one undo step")
     CHECK (host.value (gate1::parameters::globalBypassId) < 0.5f);
 }
 
-TEST_CASE ("The footer's Source selector picks the Gate Source and writes its settings, as one undo step")
+TEST_CASE ("Setup recalls settings in one undo step without changing Key, Threshold or Depth")
 {
     using Catch::Matchers::WithinAbs;
     namespace ids = gate1::parameters;
@@ -170,13 +171,21 @@ TEST_CASE ("The footer's Source selector picks the Gate Source and writes its se
     auto& selector = editor.footer().sourceSelector();
     auto& chip = selector.chip();
     CHECK (chip.isShowing());
-    // eq1's look: "Source" as its label, the Source in its box.
-    CHECK (selector.getLabel() == "Source");
+    CHECK (selector.getLabel() == "Setup");
+    CHECK (chip.getTitle() == "Setup");
+    CHECK (host.parameter (ids::sourceId).getName (64) == "Gate Source");
+    CHECK (staple::helpAt (&chip).title == "Setup");
+    CHECK (staple::helpAt (&chip).text.contains ("Turns Lookahead off"));
     CHECK (chip.getButtonText() == "Drums");
     host.set (ids::thresholdId, -33.0f);
+    host.set (ids::detectionSourceId, 1.0f);
+    host.set (ids::rangeId, 18.0f);
     const int steps = host.processor.session().editHistory().undoSteps();
+    chip.keyPressed (juce::KeyPress (juce::KeyPress::downKey));
+    CHECK (chip.getButtonText() == "Drums");
+    CHECK (host.processor.session().editHistory().undoSteps() == steps);
 
-    host.processor.chooseSource (gate1::Source::vocals);
+    chip.pick (static_cast<int> (gate1::Source::vocals));
     host.settleUntil ([&] { return chip.getButtonText() == "Vocals"; });
     CHECK (chip.getButtonText() == "Vocals");
     const auto vocals = gate1::settingsOf (gate1::Source::vocals);
@@ -187,7 +196,8 @@ TEST_CASE ("The footer's Source selector picks the Gate Source and writes its se
     CHECK_THAT (host.processor.heldSettings().attackMs, WithinAbs (middle.attackMs, 1e-9));
     CHECK_THAT (host.processor.heldSettings().releaseMs, WithinAbs (middle.releaseMs, 1e-9));
     CHECK (host.value (ids::keyHighPassOnId) > 0.5f);
-    // Gate Threshold and Gate Range are the track's, not the source's: they stay.
+    CHECK (host.value (ids::detectionSourceId) > 0.5f);
+    CHECK_THAT (host.value (ids::rangeId), WithinAbs (18.0, 1e-3));
     CHECK_THAT (host.value (ids::thresholdId), WithinAbs (-33.0, 1e-3));
     CHECK (host.processor.session().editHistory().undoSteps() == steps + 1);
 }

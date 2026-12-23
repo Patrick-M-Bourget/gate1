@@ -12,6 +12,7 @@
 #include "plugkit/ui/staple/Help.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
@@ -176,6 +177,17 @@ TEST_CASE ("The main row reads Threshold and Depth to one decimal, as the Thresh
     const auto minus = juce::String::fromUTF8 ("\xe2\x88\x92");
     CHECK (body.thresholdControl().valueText() == minus + "40.0 dB");
     CHECK (body.depthControl().valueText() == minus + "40.0 dB");
+    auto& depth = body.depthControl().knob();
+    CHECK (depth.paintFaceContent != nullptr);
+    CHECK (depth.tooltipValue() == body.depthControl().valueText());
+    REQUIRE (depth.commitTypedText ("-12 dB"));
+    CHECK_THAT (host.value (ids::rangeId), WithinAbs (12.0, 0.01));
+    CHECK (depth.tooltipValue() == minus + "12.0 dB");
+    REQUIRE (depth.commitTypedText ("6 dB"));
+    CHECK_FALSE (depth.commitTypedText ("2 ms"));
+    CHECK (depth.tooltipValue() == minus + "6.0 dB");
+    REQUIRE (depth.commitTypedText ("0"));
+    CHECK (depth.tooltipValue() == "0.0 dB");
     CHECK (gate1::readoutText (ids::kneeId, 6.0) == "6.0 dB");
     CHECK (gate1::readoutText (ids::keyLowPassId, 7000.0) == "7.00 kHz");
     CHECK (gate1::readoutText (ids::keyHighPassId, 150.0) == "150 Hz");
@@ -220,13 +232,14 @@ TEST_CASE ("Inactive Gate cuts select silently and activate on a keyboard nudge"
     }
 }
 
-TEST_CASE ("Gate Source undo and redo restore timing, detector controls and reported latency together")
+TEST_CASE ("Setup undo and redo restore timing, detector controls and fixed latency even at zero Lookahead")
 {
     Editor host;
     auto& body = bodyOf (host);
     body.views().segment (1).onClick();
     host.processor.prepareToPlay (48000.0, 480);
     const auto& vocals = gate1::settingsOf (gate1::Source::vocals);
+    const double advance = GENERATE (0.0, 2.5);
     struct Setting { const char* id; double custom, chosen; };
     const Setting settings[] {
         { ids::sourceId, 0, static_cast<double> (gate1::Source::vocals) },
@@ -236,7 +249,7 @@ TEST_CASE ("Gate Source undo and redo restore timing, detector controls and repo
         { ids::keyHighPassOnId, 0, 1 }, { ids::keyHighPassId, 221, vocals.keyHighPassHz },
         { ids::keyLowPassOnId, 1, 0 }, { ids::keyLowPassId, 6800, vocals.keyLowPassHz },
         { ids::keyFilterSlopeId, 2, 0 }, { ids::lookaheadOnId, 1, 0 },
-        { ids::lookaheadId, 2.5, 2.5 }, { ids::thresholdId, -33, -33 }, { ids::rangeId, 18, 18 }
+        { ids::lookaheadId, advance, advance }, { ids::thresholdId, -33, -33 }, { ids::rangeId, 18, 18 }
     };
     for (auto setting : settings)
         host.set (setting.id, static_cast<float> (setting.custom));
@@ -258,7 +271,7 @@ TEST_CASE ("Gate Source undo and redo restore timing, detector controls and repo
         }
     };
     verify (false);
-    host.processor.chooseSource (gate1::Source::vocals);
+    footerOf (host).sourceSelector().chip().pick (static_cast<int> (gate1::Source::vocals));
     verify (true);
     history.undo();
     verify (false);
@@ -541,7 +554,11 @@ TEST_CASE ("Every control says what it does in the help strip, and its buttons p
     CHECK (helpOf (footerOf (host).character.readout).text.startsWith ("Move Attack, Hold and Release"));
     CHECK (helpOf (body.knob (ids::attackTrimId)).text == "Adjust the attack time relative to Character.");
     CHECK (helpOf (body.hysteresisRing()).text.endsWith ("below Threshold the signal must fall to close the gate."));
-    CHECK (helpOf (footerOf (host).ahead.time).text.endsWith ("Adds latency."));
+    for (auto* item : std::initializer_list<juce::Component*> { &footerOf (host).ahead.power, &footerOf (host).ahead.time })
+    {
+        CHECK (helpOf (*item).text.contains ("10 ms"));
+        CHECK (helpOf (*item).text.contains ("even at 0 ms"));
+    }
     CHECK (helpOf (body.keyListenButton()).text == "Hold to hear the detector. Release to return to the mix. With focus, hold Space.");
     CHECK (helpOf (footerOf (host).modeSelector()).text.startsWith ("Gate cuts the gaps."));
     CHECK (helpOf (body.keyFilterSlopeSwitch()).text == "Enable a cut to set the slope shared by both filters.");
