@@ -140,6 +140,12 @@ void PluginProcessor::play (juce::AudioBuffer<float>& buffer, bool hostBypassed)
         setKeyListen (false);
         settings.keyListen = false;
     }
+    // Suppress the audition and any fade still in flight from live playback.
+    if (isNonRealtime())
+    {
+        settings.keyListen = false;
+        engine.clearAuditionFade();
+    }
     if (! publishedSincePrepare || settings != publishedSettings)
     {
         publishedSettings = settings;

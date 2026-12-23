@@ -353,8 +353,6 @@ TEST_CASE ("The default gate fits one continuous row and keeps Threshold centred
     CHECK (inBody (body.thresholdControl()).getRight() <= inBody (body.depthControl()).getX());
     CHECK (inBody (body.thresholdControl()).getCentreX() == heroes.getCentreX());
     CHECK (juce::roundToInt (body.thresholdControl().knob().getDiameter()) == juce::roundToInt (staple::tokens::knob::refined::wheelCompact));
-    CHECK (body.ratioControl().getExplicitFocusOrder() < body.thresholdControl().getExplicitFocusOrder());
-    CHECK (body.thresholdControl().getExplicitFocusOrder() < body.depthControl().getExplicitFocusOrder());
     for (const auto size : { juce::Point<int> { 960, 600 }, juce::Point<int> { 960, 640 }, juce::Point<int> { 1200, 760 } })
     {
         host.editor->setSize (size.x, size.y);
@@ -362,15 +360,17 @@ TEST_CASE ("The default gate fits one continuous row and keeps Threshold centred
         CHECK (body.getLocalBounds().contains (strip.getBounds()));
         CHECK (juce::roundToInt (strip.bulgeHeight()) == staple::ControlStrip::bulgeHeightFor (body.thresholdControl().knob().getDiameter()));
         CHECK (std::abs (inBody (body.thresholdControl()).getCentreX() - body.getWidth() / 2) <= 1);
-        int edge = strip.getX();
+        int edge = strip.getX(), focusOrder = 1;
         for (auto* control : std::initializer_list<juce::Component*> {
-                 &body.sideKnob (ids::attackId), &body.ratioControl(), &body.thresholdControl(),
-                 &body.depthControl(), &body.sideKnob (ids::releaseId) })
+                 &body.ratioControl(), &body.sideKnob (ids::attackId), &body.thresholdControl(),
+                 &body.sideKnob (ids::releaseId), &body.depthControl() })
         {
             CAPTURE (control->getName());
             CHECK (control->isShowing());
             CHECK (strip.getBounds().contains (inBody (*control)));
             CHECK (inBody (*control).getX() >= edge);
+            CHECK (control->getExplicitFocusOrder() == focusOrder);
+            ++focusOrder;
             edge = inBody (*control).getRight();
         }
         CHECK (body.keyListenButton().getRight() <= body.keyFilterSlopeSwitch().getX());
