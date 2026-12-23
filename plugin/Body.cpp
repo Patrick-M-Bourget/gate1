@@ -38,7 +38,7 @@ juce::String readoutText (const juce::String& id, double plain)
     if (id == ids::thresholdId)
         return valueText::signedDb (plain);
     if (id == ids::rangeId)
-        return valueText::signedDb (-plain);
+        return controls::depthText (plain);
     // Gate Knee and Hysteresis: amounts, never below zero.
     return valueText::signedDb (plain, { .plus = false });
 }

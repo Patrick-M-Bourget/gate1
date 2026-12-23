@@ -11,8 +11,8 @@
 namespace gate1
 {
 
-// Key follows Input. Source recalls the starting settings as one undo step.
-// Character, Gate Mode and Lookahead precede the standard Output and UI Scale controls.
+// Key follows Input. Setup recalls the starting settings as one undo step.
+// The right group is shared with the Gallery through gate::mountSettings.
 class Footer final : public plugkit::ui::PluginFooter
 {
 public:
