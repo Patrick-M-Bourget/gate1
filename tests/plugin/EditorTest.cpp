@@ -202,6 +202,43 @@ TEST_CASE ("Setup recalls settings in one undo step without changing Key, Thresh
     CHECK (host.processor.session().editHistory().undoSteps() == steps + 1);
 }
 
+TEST_CASE ("Re-selecting the current Setup preserves custom settings and the redo step")
+{
+    namespace ids = gate1::parameters;
+    Editor host;
+    auto& chip = dynamic_cast<gate1::PluginEditor&> (*host.editor).footer().sourceSelector().chip();
+    auto& history = host.processor.session().editHistory();
+    host.set (ids::attackTrimId, 0.5f);
+    host.set (ids::ratioId, 3.0f);
+    host.set (ids::keyFilterSlopeId, 2.0f);
+    host.set (ids::lookaheadOnId, 1.0f);
+    host.set (ids::detectionSourceId, 1.0f);
+    host.set (ids::gateModeId, 1.0f);
+    const auto snapshot = [&] {
+        std::vector<float> values;
+        for (auto* parameter : host.processor.getParameters())
+            values.push_back (parameter->getValue());
+        return values;
+    };
+    const auto custom = snapshot();
+    const int before = history.undoSteps();
+    chip.pick (static_cast<int> (gate1::Source::vocals));
+    REQUIRE (history.undoSteps() == before + 1);
+    CHECK (host.value (ids::gateModeId) == 1.0f);
+    CHECK (host.value (ids::detectionSourceId) == 1.0f);
+    const auto vocals = snapshot();
+    history.undo();
+    REQUIRE (host.processor.heldSource() == gate1::Source::drums);
+    REQUIRE (snapshot() == custom);
+    // A menu may still show Vocals while Undo has already restored Drums.
+    chip.pick (static_cast<int> (gate1::Source::drums));
+    host.processor.chooseSource (gate1::Source::drums);
+    CHECK (snapshot() == custom);
+    CHECK (history.undoSteps() == before);
+    history.redo();
+    CHECK (snapshot() == vocals);
+}
+
 TEST_CASE ("Picking a Gate Source puts Character in the middle of its path and takes the timing trims off")
 {
     using Catch::Matchers::WithinAbs;
