@@ -407,11 +407,18 @@ TEST_CASE ("Key Listen releases on button up, hiding the editor or closing it")
     CHECK_FALSE (body.keyListenButton().getToggleState());
     auto& listen = body.keyListenButton();
     CHECK_FALSE (listen.getClickingTogglesState());
+    auto* caption = harness::findChild<plugkit::ui::MeterLabel> (*host.editor, [] (auto& label) { return label.getName() == "OUT" && label.isShowing(); });
+    REQUIRE (caption != nullptr);
     listen.grabKeyboardFocus();
     REQUIRE (listen.hasKeyboardFocus (false));
     REQUIRE (host.hold (juce::KeyPress (juce::KeyPress::spaceKey)));
     CHECK (host.processor.keyListen());
+    CHECK (host.settleUntil ([&] { return caption->getName() == "KEY"; }));
+    CHECK (caption->textWidth() <= caption->getWidth());
+    CHECK (body.outputMeter().getTitle() == "Key Listen Output Meter");
     host.release();
+    CHECK (host.settleUntil ([&] { return caption->getName() == "OUT"; }));
+    CHECK (body.outputMeter().getTitle() == "Output Meter");
     CHECK_FALSE (host.processor.keyListen());
     host.settle();
     CHECK_FALSE (host.processor.keyListen());

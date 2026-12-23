@@ -222,6 +222,10 @@ void Body::tick (double)
         detector.releaseListen();
     else if (detector.listen.getToggleState() != settings.keyListen)
         detector.listen.setToggleState (settings.keyListen, juce::dontSendNotification);
+
+    const bool listening = processor.keyListen();
+    outputLabel.setText (listening ? "Key" : "Out");
+    output.setTitle (listening ? "Key Listen Output Meter" : "Output Meter");
 }
 
 void Body::resized()
