@@ -33,7 +33,7 @@ juce::String readoutText (const juce::String& id, double plain)
         return valueText::ratio (plain);
     if (id == ids::keyHighPassId || id == ids::keyLowPassId)
         return valueText::frequency (plain);
-    if (id == ids::lookaheadId)
+    if (id == ids::lookaheadId || id == ids::attackId || id == ids::holdId || id == ids::releaseId)
         return timeText (plain);
     if (id == ids::thresholdId)
         return valueText::signedDb (plain);
@@ -52,27 +52,14 @@ juce::String timeText (double ms)
 
 namespace
 {
-double partTime (const auto& timing, size_t index)
-{
-    return index == 0 ? timing.attackMs : index == 1 ? timing.holdMs : timing.releaseMs;
-}
-
-// The Timing inset's parts: Attack, Hold and Release, each on its trim, placed by the time the Gate uses now (Character
-// plus the trim), a drag setting the trim that gives the time dragged to.
 std::vector<staple::EnvelopeInset::Part> timingParts (PluginProcessor& processor)
 {
     namespace ranges = parameterRanges;
     const auto travel = plugkit::ui::gate::timingTravel (ranges::attack.low, ranges::attack.high, ranges::hold.high,
                                                          ranges::release.low, ranges::release.high);
     auto& state = processor.parameterState();
-    auto parts = plugkit::ui::gate::timingParts (*state.getParameter (ids::attackTrimId), *state.getParameter (ids::holdTrimId),
-                                                 *state.getParameter (ids::releaseTrimId), travel);
-    for (size_t i = 0; i < parts.size(); ++i)
-    {
-        parts[i].timeNow = [&processor, i] { return partTime (processor.heldSettings(), i); };
-        parts[i].valueFor = [&processor, i] (double ms) { return trimFor (partTime (processor.heldUntrimmedTiming(), i), ms); };
-    }
-    return parts;
+    return controls::timingParts (*state.getParameter (ids::attackId), *state.getParameter (ids::holdId),
+                                  *state.getParameter (ids::releaseId), travel);
 }
 } // namespace
 
@@ -118,35 +105,9 @@ Body::Body (PluginProcessor& p)
         hero->setTitle (name);
     }
 
-    // The Timing trims: each knob sits in the middle with no trim and reads the time the Gate uses.
-    attackKnob = &addKnob (ids::attackTrimId, "Attack");
-
-    releaseKnob = &addKnob (ids::releaseTrimId, "Release");
-    const std::array times { attackKnob, static_cast<LabelledKnob*> (nullptr), releaseKnob };
-    for (size_t i = 0; i < times.size(); ++i)
-    {
-        auto* k = times[i];
-        if (! k) continue;
-        k->text = [this, i] { return timeText (partTime (processor.heldSettings(), i)); };
-        // Enter the displayed time just as if dragging the envelope handle. Host automation remains a trim.
-        k->knob().typedValueHint = [] { return "Use ms or s"; };
-        k->knob().parseTypedValue = [this, i] (const juce::String& text) -> std::optional<double> {
-            const auto ms = staple::parseValue (text, "ms");
-            if (! ms || *ms < 0.0) return {};
-            return trimFor (partTime (processor.heldUntrimmedTiming(), i), *ms);
-        };
-        k->knob().setBipolar (true);
-        k->knob().setDoubleClickReturnValue (true, 0.0);
-        k->setHint ("Adjust the " + juce::String (plugkit::ui::gate::timingNames[i]).toLowerCase() + " time relative to Character.");
-    }
-    hold = std::make_unique<staple::ParameterRing> (releaseKnob->knob(), parameter (ids::holdTrimId), staple::ParameterRing::Fill::fromCentre);
-    hold->textFromValueFunction = [this] (double) { return timeText (partTime (processor.heldSettings(), 1)); };
-    hold->spokenValue = hold->textFromValueFunction;
-    hold->parseTypedValue = [this] (const juce::String& text) -> std::optional<double> {
-        const auto ms = staple::parseValue (text, "ms");
-        if (! ms || *ms < 0) return {};
-        return trimFor (partTime (processor.heldUntrimmedTiming(), 1), *ms);
-    };
+    attackKnob = &addKnob (ids::attackId, "Attack");
+    releaseKnob = &addKnob (ids::releaseId, "Release");
+    hold = std::make_unique<staple::ParameterRing> (releaseKnob->knob(), parameter (ids::holdId));
     detector.mount (*this);
     detector.change = [this] (bool filters) { detector.show (filters, { &graph, &depth, &close, &threshold, &timing }); };
     detector.change (false);
@@ -215,8 +176,6 @@ void Body::tick (double)
     // The main row's readings.
     depthHero.setValueText (readoutText (ids::rangeId, settings.rangeDb));
 
-    attackKnob->repaint();
-    releaseKnob->repaint();
     const bool missingKey = settings.detectionSource == plugkit::dynamics::DetectionSource::External && processor.getChannelCountOfBus (true, 1) == 0;
     const bool listening = plugkit::ui::detector::syncAudition (detector.listen, settings.globalBypass, missingKey, settings.keyListen);
     outputLabel.setKeyListen (output, listening);

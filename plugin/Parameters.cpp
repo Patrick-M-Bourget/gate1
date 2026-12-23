@@ -1,6 +1,5 @@
 #include "Parameters.h"
 
-#include "Sources.h"
 #include "plugkit/ui/ParameterTable.h"
 
 #include <algorithm>
@@ -42,25 +41,6 @@ juce::NormalisableRange<float> ratioRange()
              } };
 }
 
-// Gate Character's text: 0.00 to 1.00, Tight to Natural.
-juce::AudioParameterFloatAttributes characterText()
-{
-    return juce::AudioParameterFloatAttributes()
-        .withStringFromValueFunction ([] (float value, int) { return juce::String (value, 2); })
-        .withValueFromStringFunction ([] (const juce::String& text) { return text.getFloatValue(); });
-}
-
-// A trim's text: how many times it multiplies its time, "x0.25" to "x4.00", which reads back to the same trim.
-juce::AudioParameterFloatAttributes trimText()
-{
-    return juce::AudioParameterFloatAttributes()
-        .withStringFromValueFunction ([] (float value, int) { return "x" + juce::String (std::pow (trimBase, double { value }), 2); })
-        .withValueFromStringFunction ([] (const juce::String& text) {
-            const double times = text.trim().trimCharactersAtStart ("x").getDoubleValue();
-            return times > 0.0 ? static_cast<float> (std::clamp (std::log (times) / std::log (trimBase), trimLow, trimHigh)) : 0.0f;
-        });
-}
-
 // Gate Ratio's text: ∞ at the top, which inf reads as too.
 juce::AudioParameterFloatAttributes ratioText()
 {
@@ -84,24 +64,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     using table::Bool;
     using table::Choice;
     using table::Float;
-    const Settings defaults;
-    const auto trim = [] (const juce::String& id, const juce::String& name) {
-        return Float { id, name, linear (trimLow, trimHigh), 0.0, trimText() };
-    };
+    // Preserve the plugin's original Snare starting point independently of the bare engine defaults.
+    const Settings defaults { .attackMs = 0.05, .holdMs = 40.0, .releaseMs = 150.0 };
+    // Quantise to host display precision so skewed travel round-trips the exact hold time.
+    auto hold = table::stepped (ranges::hold.low, ranges::hold.high, 0.01);
+    hold.setSkewForCentre (50.0f);
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     table::addTo (layout, {
-        // Gate Source first: the sound the Gate is set up for. It gives Gate Character its path; picking one in the editor
-        // writes that sound's starting settings (Sources.h).
-        Choice { sourceId, "Gate Source", sourceNames(), 0 },
         // The choices are GateMode's and DetectionSource's, in their order, which sessions save by index: it never changes.
         Choice { gateModeId, "Gate Mode", { "Gate", "Duck" }, static_cast<int> (defaults.gateMode) },
         Float { thresholdId, "Gate Threshold", linear (ranges::threshold), defaults.thresholdDb, fixedText (2, "dB") },
         Float { rangeId, "Gate Range", linear (ranges::range), defaults.rangeDb, fixedText (2, "dB") },
         Float { ratioId, "Gate Ratio", ratioRange(), defaults.ratio, ratioText() },
-        Float { characterId, "Gate Character", linear (0.0, 1.0), defaultCharacter, characterText() },
-        trim (attackTrimId, "Gate Attack Trim"),
-        trim (holdTrimId, "Gate Hold Trim"),
-        trim (releaseTrimId, "Gate Release Trim"),
+        Float { attackId, "Gate Attack", table::logarithmic (ranges::attack), defaults.attackMs, fixedText (3, "ms") },
+        Float { holdId, "Gate Hold", hold, defaults.holdMs, fixedText (2, "ms") },
+        Float { releaseId, "Gate Release", table::logarithmic (ranges::release), defaults.releaseMs, fixedText (2, "ms") },
         Float { kneeId, "Gate Knee", linear (ranges::knee), defaults.kneeDb, fixedText (2, "dB") },
         Float { hysteresisId, "Hysteresis", linear (ranges::hysteresis), defaults.hysteresisDb, fixedText (2, "dB") },
         Bool { lookaheadOnId, "Gate Lookahead On", defaults.lookaheadOn },
@@ -126,11 +103,9 @@ SettingsReader::SettingsReader (juce::AudioProcessorValueTreeState& parameters)
       threshold (parameters.getRawParameterValue (thresholdId)),
       range (parameters.getRawParameterValue (rangeId)),
       ratio (parameters.getRawParameterValue (ratioId)),
-      source (parameters.getRawParameterValue (sourceId)),
-      character (parameters.getRawParameterValue (characterId)),
-      attackTrim (parameters.getRawParameterValue (attackTrimId)),
-      holdTrim (parameters.getRawParameterValue (holdTrimId)),
-      releaseTrim (parameters.getRawParameterValue (releaseTrimId)),
+      attack (parameters.getRawParameterValue (attackId)),
+      hold (parameters.getRawParameterValue (holdId)),
+      release (parameters.getRawParameterValue (releaseId)),
       knee (parameters.getRawParameterValue (kneeId)),
       hysteresis (parameters.getRawParameterValue (hysteresisId)),
       lookaheadOn (parameters.getRawParameterValue (lookaheadOnId)),
@@ -149,25 +124,18 @@ SettingsReader::SettingsReader (juce::AudioProcessorValueTreeState& parameters)
 {
 }
 
-Timing SettingsReader::untrimmed() const
-{
-    const int index = std::clamp (static_cast<int> (std::lround (source->load())), 0, sourceCount - 1);
-    return timingAt (static_cast<Source> (index), static_cast<double> (character->load()));
-}
-
 Settings SettingsReader::read() const
 {
     const auto plain = [] (const std::atomic<float>* value) { return static_cast<double> (value->load()); };
-    const auto timing = trimmed (untrimmed(), { plain (attackTrim), plain (holdTrim), plain (releaseTrim) });
     const auto on = [] (const std::atomic<float>* value) { return value->load() >= 0.5f; };
     const auto choice = [] (const std::atomic<float>* value) { return static_cast<int> (std::lround (value->load())); };
     return { .gateMode = choice (gateMode) == 1 ? plugkit::dynamics::GateMode::Duck : plugkit::dynamics::GateMode::Gate,
              .thresholdDb = plain (threshold),
              .rangeDb = plain (range),
              .ratio = plain (ratio),
-             .attackMs = timing.attackMs,
-             .holdMs = timing.holdMs,
-             .releaseMs = timing.releaseMs,
+             .attackMs = plain (attack),
+             .holdMs = plain (hold),
+             .releaseMs = plain (release),
              .kneeDb = plain (knee),
              .hysteresisDb = plain (hysteresis),
              .lookaheadOn = on (lookaheadOn),

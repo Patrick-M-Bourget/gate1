@@ -40,9 +40,6 @@ juce::String readoutText (const juce::String& parameterId, double plain);
 // A time as the Timing controls read it, ValueText's time: "2.5 ms", "40 ms", "1.20 s"; under a millisecond to two
 // decimals ("0.05 ms"), as Gate Attack goes down to 0.01 ms.
 juce::String timeText (double ms);
-// Character's reading: "Tight", "Fairly tight", "Balanced", "Fairly natural" or "Natural".
-juce::String characterText (double character);
-
 using staple::ControlStrip;
 using staple::HeroControl;
 using staple::LabelledKnob;
@@ -63,7 +60,7 @@ public:
     plugkit::ui::DepthLine& depthLine() { return depth; }
     plugkit::ui::CloseLine& closeLine() { return close; }
     // The Timing inset, in the graph's top-left corner (plugkit's EnvelopeInset): the Gate's Attack, Hold
-    // and Release, each handle dragging its trim from where Character sets it.
+    // and Release, each handle setting its time directly.
     staple::EnvelopeInset& timingInset() { return timing; }
     ControlStrip& controlStrip() { return slab; }
     plugkit::ui::GainReductionMeter& gainReductionMeter() { return reduction; }
@@ -88,7 +85,7 @@ public:
     static constexpr float depthFloorFromBottom = plugkit::ui::gate::depthFloorFromBottom;
 
 private:
-    // Follow Character, effective envelope times and Key Listen.
+    // Follow Depth and Key Listen.
     void tick (double) override;
     LabelledKnob& addKnob (const juce::String& parameterId, const juce::String& label);
     juce::RangedAudioParameter& parameter (const juce::String& id);

@@ -39,10 +39,9 @@ TEST_CASE ("A saved session restores every parameter in a new instance")
     const juce::ScopedJuceInitialiser_GUI juce;
     // Each parameter away from its default, at a value its travel holds exactly enough to survive the round trip.
     const std::pair<const char*, float> values[] = {
-        { ids::sourceId, 2.0f },           { ids::gateModeId, 1.0f },         { ids::thresholdId, -52.5f },     { ids::rangeId, 72.0f },
-        { ids::ratioId, 3.0f },            { ids::characterId, 0.25f },      { ids::attackTrimId, -0.5f },
-        { ids::holdTrimId, 0.25f },        { ids::releaseTrimId, 0.75f },    { ids::kneeId, 9.0f },
-        { ids::hysteresisId, 3.5f },
+        { ids::gateModeId, 1.0f },         { ids::thresholdId, -52.5f },     { ids::rangeId, 72.0f },
+        { ids::ratioId, 3.0f },            { ids::attackId, 0.5f },          { ids::holdId, 250.0f },
+        { ids::releaseId, 750.0f },        { ids::kneeId, 9.0f },            { ids::hysteresisId, 3.5f },
         { ids::lookaheadOnId, 1.0f },      { ids::lookaheadId, 4.5f },       { ids::detectionSourceId, 1.0f },
         { ids::keyHighPassOnId, 1.0f },    { ids::keyHighPassId, 180.0f },   { ids::keyLowPassOnId, 1.0f },
         { ids::keyLowPassId, 6000.0f },    { ids::keyFilterSlopeId, 2.0f },  { ids::outputGainId, -7.5f },
@@ -71,7 +70,7 @@ TEST_CASE ("Saved sessions ignore legacy Advanced flags and preserve the gate se
     const juce::ScopedJuceInitialiser_GUI juce;
     host::TemporaryProcessor saved;
     set (saved, gate1::parameters::thresholdId, -23.5f);
-    set (saved, gate1::parameters::attackTrimId, 0.25f);
+    set (saved, gate1::parameters::attackId, 0.25f);
     juce::MemoryBlock state;
     saved.getStateInformation (state);
     auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), static_cast<int> (state.getSize()));
@@ -142,4 +141,53 @@ TEST_CASE ("Every Factory Preset is bundled, and Default preserves Output Gain")
 TEST_CASE ("Global Bypass is plugkit's, so Presets and A/B sides leave it out")
 {
     CHECK (juce::String (gate1::parameters::globalBypassId) == plugkit::ui::globalBypassId);
+}
+
+TEST_CASE ("Version 2 preset and A/B snapshots retain their effective times as independent milliseconds")
+{
+    using Catch::Matchers::WithinRel;
+    const juce::ScopedJuceInitialiser_GUI juce;
+    host::TemporaryProcessor processor;
+    auto& session = processor.session();
+    const auto legacy = juce::ValueTree::fromXml (R"(
+        <gate1 version="2">
+            <PARAM id="gate_source" value="1"/>
+            <PARAM id="gate_character" value="0.4"/>
+            <PARAM id="gate_attack_trim" value="0.5"/>
+            <PARAM id="gate_hold_trim" value="-1"/>
+            <PARAM id="gate_release_trim" value="1"/>
+        </gate1>)");
+    REQUIRE (session.loadPreset (legacy, "Expander"));
+    const auto checkExpander = [&] {
+        const auto settings = processor.heldSettings();
+        CHECK_THAT (settings.attackMs, WithinRel (4.0, 1.0e-5));
+        CHECK_THAT (settings.holdMs, WithinRel (12.5, 1.0e-5));
+        CHECK_THAT (settings.releaseMs, WithinRel (1000.0, 1.0e-5));
+    };
+    checkExpander();
+    auto saved = legacy.createCopy();
+    saved.appendChild (juce::ValueTree::fromXml (R"(
+        <ABCompare active="A">
+            <Side>
+                <PARAM id="gate_source" value="3"/>
+                <PARAM id="gate_character" value="0.5"/>
+            </Side>
+        </ABCompare>)"), nullptr);
+    auto loaded = juce::ValueTree ("LoadedPreset", { { "name", "Expander" }, { "side", "A" } });
+    for (const auto& setting : legacy)
+        loaded.appendChild (setting.createCopy(), nullptr);
+    saved.getChildWithName ("ABCompare").appendChild (loaded, nullptr);
+    REQUIRE (session.restore (saved));
+    checkExpander();
+    CHECK (session.loadedPresetName() == "Expander");
+    CHECK_FALSE (session.isLoadedPresetModified());
+    session.selectCompareSide (plugkit::ui::CompareSide::B);
+    CHECK_THAT (processor.heldSettings().attackMs, WithinRel (1.0, 1.0e-5));
+    CHECK_THAT (processor.heldSettings().holdMs, WithinRel (60.0, 1.0e-5));
+    CHECK_THAT (processor.heldSettings().releaseMs, WithinRel (250.0, 1.0e-5));
+    const auto current = session.saved();
+    CHECK (static_cast<int> (current.getProperty ("version")) == gate1::PluginProcessor::stateVersion);
+    CHECK_FALSE (current.toXmlString().contains ("gate_source"));
+    CHECK_FALSE (current.toXmlString().contains ("gate_character"));
+    CHECK_FALSE (current.toXmlString().contains ("_trim"));
 }
