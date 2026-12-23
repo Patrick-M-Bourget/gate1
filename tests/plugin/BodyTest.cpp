@@ -986,3 +986,31 @@ TEST_CASE ("Key Listen releases on Global Bypass and requires a fresh press when
     CHECK_FALSE (listen.getToggleState());
     CHECK_FALSE (host.processor.keyListen());
 }
+
+TEST_CASE ("Key Listen follows the main meter layout independently of the sidechain layout")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    auto& key = footerOf (host).keySelector().chip();
+    key.pick (1);
+    const auto mono = juce::AudioChannelSet::mono(), stereo = juce::AudioChannelSet::stereo();
+    for (const bool monoMain : { true, false })
+    {
+        harness::useLayout (host.processor, monoMain ? mono : stereo, monoMain ? stereo : mono);
+        auto& listen = body.keyListenButton();
+        auto& meter = body.outputMeter();
+        const auto lights = [&] { return host.findAll<juce::Component> ([&] (juce::Component& c) {
+            return meter.isParentOf (&c) && c.isShowing() && c.getTitle().startsWith ("Clip Light");
+        }); };
+        const size_t expected = monoMain ? 1u : 2u;
+        REQUIRE (host.settleUntil ([&] { return key.getButtonText() == "External" && listen.isEnabled()
+                                              && lights().size() == expected; }));
+        listen.grabKeyboardFocus();
+        REQUIRE (host.hold (juce::KeyPress (juce::KeyPress::spaceKey)));
+        REQUIRE (host.settleUntil ([&] { return meter.getTitle() == "Key Listen Output Meter"; }));
+        CHECK (lights().size() == expected);
+        host.release();
+        REQUIRE (host.settleUntil ([&] { return meter.getTitle() == "Output Meter"; }));
+        CHECK_FALSE (host.processor.keyListen());
+    }
+}
