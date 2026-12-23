@@ -1014,3 +1014,42 @@ TEST_CASE ("Key Listen follows the main meter layout independently of the sidech
         CHECK_FALSE (host.processor.keyListen());
     }
 }
+
+TEST_CASE ("Key Listen cannot restart after the audio thread cancels a hold between editor ticks")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    auto& listen = body.keyListenButton();
+    auto& key = footerOf (host).keySelector().chip();
+    const auto main = GENERATE (juce::AudioChannelSet::mono(), juce::AudioChannelSet::stereo());
+    const auto connected = juce::AudioChannelSet::mono();
+    harness::useLayout (host.processor, main, connected);
+    key.pick (1);
+    REQUIRE (host.settleUntil ([&] { return key.getButtonText() == "External" && listen.isEnabled(); }));
+    juce::MidiBuffer midi;
+    for (const bool hostBypass : { true, false })
+    {
+        CAPTURE (main.getDescription(), hostBypass);
+        listen.setState (juce::Button::buttonDown);
+        REQUIRE (host.settleUntil ([&] { return body.outputMeter().getTitle() == "Key Listen Output Meter"; }));
+        juce::AudioBuffer<float> audio (host.processor.getTotalNumInputChannels(), 512);
+        audio.clear();
+        host.processor.processBlock (audio, midi);
+        CHECK (host.processor.keyListen()); // A connected silent key still counts.
+        if (hostBypass)
+            host.processor.processBlockBypassed (audio, midi);
+        else
+        {
+            harness::useLayout (host.processor, main);
+            host.processor.processBlock (audio, midi);
+            harness::useLayout (host.processor, main, connected);
+        }
+        REQUIRE_FALSE (host.processor.keyListen());
+        host.settle();
+        CHECK_FALSE (listen.isDown());
+        CHECK_FALSE (listen.isLit());
+        CHECK_FALSE (host.processor.keyListen());
+        CHECK (body.outputMeter().getTitle() == "Output Meter");
+        listen.setState (juce::Button::buttonNormal);
+    }
+}
