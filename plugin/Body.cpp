@@ -218,14 +218,7 @@ void Body::tick (double)
     attackKnob->repaint();
     releaseKnob->repaint();
     const bool missingKey = settings.detectionSource == plugkit::dynamics::DetectionSource::External && processor.getChannelCountOfBus (true, 1) == 0;
-    const bool available = plugkit::ui::detector::updateAuditionAvailability (detector.listen, settings.globalBypass, missingKey);
-    // Host bypass or a lost key can cancel a hold and recover between two UI ticks.
-    // Clear the physical press too, so the next deliberate press is accepted.
-    if (! available || ! settings.keyListen)
-        detector.releaseListen();
-    const bool listening = available && processor.keyListen();
-    if (detector.listen.getToggleState() != listening)
-        detector.listen.setToggleState (listening, juce::dontSendNotification);
+    const bool listening = plugkit::ui::detector::syncAudition (detector.listen, settings.globalBypass, missingKey, settings.keyListen);
     outputLabel.setKeyListen (output, listening);
 }
 
