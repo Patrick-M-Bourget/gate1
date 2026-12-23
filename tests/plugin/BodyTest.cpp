@@ -969,6 +969,27 @@ TEST_CASE ("Gate Knee is on Gate Ratio's ring, filled from the sweep's start, an
     CHECK_THAT (host.value (ids::kneeId), WithinAbs (6.0, 1.0e-3));
 }
 
+TEST_CASE ("Changing Gate views ends Key Listen and returns the meter to OUT until the next press")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    auto& listen = body.keyListenButton();
+    host.settle();
+    const auto outputTitle = body.outputMeter().getTitle();
+    for (const int destination : { 1, 0 })
+    {
+        listen.setState (juce::Button::buttonDown);
+        REQUIRE (host.processor.keyListen());
+        REQUIRE (host.settleUntil ([&] { return body.outputMeter().getTitle() == "Key Listen Output Meter"; }));
+        body.views().segment (destination).onClick();
+        CHECK_FALSE (host.processor.keyListen());
+        CHECK_FALSE (listen.isDown());
+        CHECK_FALSE (listen.isLit());
+        CHECK (host.settleUntil ([&] { return body.outputMeter().getTitle() == outputTitle; }));
+        CHECK_FALSE (host.processor.keyListen());
+    }
+}
+
 TEST_CASE ("Key Listen releases on Global Bypass and requires a fresh press when enabled")
 {
     Editor host;
