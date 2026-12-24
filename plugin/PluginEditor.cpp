@@ -25,7 +25,7 @@ plugkit::ui::PluginFooter::Config footerConfig (PluginProcessor& p)
 Footer::Footer (PluginProcessor& p)
     : PluginFooter (p, p.parameterState(), p.session(), footerConfig (p)),
       ahead (*p.parameterState().getParameter (parameters::lookaheadOnId), *p.parameterState().getParameter (parameters::lookaheadId)),
-      mode (*p.parameterState().getParameter (parameters::gateModeId), p.session().editHistory(), ""),
+      mode (*p.parameterState().getParameter (parameters::gateModeId), p.session().editHistory(), "Mode"),
       key (*p.parameterState().getParameter (parameters::detectionSourceId), p.session().editHistory(), "Key", plugkit::ui::FooterSelector::sidechainKey (p))
 {
     staple::setHelp (key, "Listen to this track or a sidechain. No bus? Enable the sidechain in your DAW or Gate stays open.", "Key");
