@@ -105,7 +105,7 @@ TEST_CASE ("One panel exposes timing, the main controls and detection, with the 
     }
     host.settle();
     CHECK (body.thresholdControl().valueText() == juce::String::fromUTF8 ("\xe2\x88\x92") + "80.0 dB");
-    CHECK (footerOf (host).ahead.readout.getButtonText() == "Lookahead Off");
+    CHECK (footerOf (host).ahead.readout.getButtonText() == "Off");
     CHECK_FALSE (body.keyFilterSlopeSwitch().isShowing());
     CHECK (body.kneeRing().isShowing());
     CHECK (footerOf (host).modeSelector().isShowing());
@@ -233,11 +233,13 @@ TEST_CASE ("Lookahead uses fixed latency even with zero advance and leaves timin
 {
     Editor host;
     host.processor.prepareToPlay (48000.0, 480);
-    host.set (ids::lookaheadId, GENERATE (0.0f, 2.5f));
+    host.set (ids::lookaheadId, GENERATE (0.0f, 2.5f, 10.0f));
     host.set (ids::releaseId, 888.0f);
     auto& ahead = footerOf (host).ahead;
+    CHECK (ahead.readout.getAccessibilityHandler()->getCurrentState().isCollapsed());
     ahead.readout.onClick();
     host.settle();
+    CHECK (ahead.readout.getAccessibilityHandler()->getCurrentState().isExpanded());
     REQUIRE (ahead.power.isShowing());
     const auto checkState = [&] (bool active) {
         juce::AudioBuffer<float> block (host.processor.getTotalNumInputChannels(), 480);
@@ -248,6 +250,8 @@ TEST_CASE ("Lookahead uses fixed latency even with zero advance and leaves timin
         host.settle();
         CHECK (host.processor.getLatencySamples() == (active ? 480 : 0));
         CHECK (ahead.time.isEnabled() == active);
+        CHECK (ahead.readout.getButtonText() == (active ? plugkit::ui::gate::timeText (host.value (ids::lookaheadId)) : juce::String ("Off")));
+        CHECK_FALSE (ahead.readout.isShrunk());
         CHECK (ahead.getDescription() == (active ? "Latency 10 ms" : "Latency 0 ms"));
         CHECK_THAT (host.value (ids::releaseId), WithinAbs (888.0, 0.01));
     };
@@ -257,6 +261,8 @@ TEST_CASE ("Lookahead uses fixed latency even with zero advance and leaves timin
     checkState (true);
     host.processor.session().editHistory().undo();
     checkState (false);
+    ahead.readout.onClick();
+    CHECK (ahead.readout.getAccessibilityHandler()->getCurrentState().isCollapsed());
 }
 
 TEST_CASE ("The shared EQ nodes edit only their own Gate key frequencies and undo each drag")

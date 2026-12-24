@@ -63,8 +63,8 @@ TEST_CASE ("Key follows Input and the Gate settings lead into Output in visual a
     host.settle();
     juce::Component* previous = nullptr;
     for (auto* item : std::initializer_list<juce::Component*> {
-             &bar.inputReadout(), &bar.keySelector(), &bar.ahead.readout,
-             &bar.modeSelector(), &bar.outputReadout(), &bar.uiScaleMenu() })
+             &bar.inputReadout(), &bar.keySelector(), &bar.modeSelector(),
+             &bar.ahead.readout, &bar.outputReadout(), &bar.uiScaleMenu() })
     {
         CAPTURE (item->getName(), item->getX(), item->getWidth());
         CHECK (item->isShowing());
@@ -74,7 +74,7 @@ TEST_CASE ("Key follows Input and the Gate settings lead into Output in visual a
         {
             const auto gap = item->getX() - previous->getRight();
             CHECK (gap >= 4);
-            if (item != &bar.ahead.readout)
+            if (item != &bar.modeSelector())
                 CHECK (gap <= footer::gap);
             CHECK (item->getExplicitFocusOrder() > previous->getExplicitFocusOrder());
         }
@@ -85,7 +85,7 @@ TEST_CASE ("Key follows Input and the Gate settings lead into Output in visual a
     CHECK (bar.uiScaleMenu().getRight() == bar.getWidth() - footer::inset);
     for (auto* selector : { &bar.keySelector(), &bar.modeSelector() })
         CHECK (selector->getWidth() == selector->getIdealWidth());
-    CHECK (bar.modeSelector().getLabel().isEmpty());
+    CHECK (bar.modeSelector().getLabel() == "Mode");
     CHECK (bar.modeSelector().chip().getTitle() == "Gate Mode");
     CHECK (bar.modeSelector().chip().getButtonText() == "Gate");
 }
