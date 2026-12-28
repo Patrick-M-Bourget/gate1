@@ -4,6 +4,8 @@ An audio effect plugin (VST3, AU, AAX, CLAP and Standalone) built on [plugkit](h
 
 ## Layout
 
+- [Gate lab](tools/gate-lab/README.md) compares transient loss, retriggering and expansion against Pro-G, with local VST3 rerun instructions.
+
 - `engine/`: the DSP Engine, plain C++ with no JUCE (the `engine_has_no_juce` test checks it). It is plugkit's Gate with its Key filters, Key Listen, the Output section (Output Gain, Pan, Phase Invert and Auto Gain) and Global Bypass.
 - `plugin/`: the Plugin Shell. The host parameters (`Parameters.*`), the processor with its Session (Presets, A/B Compare, undo and redo), and the editor on plugkit's Editor Shell. The 960 × 640 editor opens on Level with GR and Output meters alongside the graph. Detector switches to the key spectrum, where Low Cut and High Cut share a slope. Hold the headphones button to hear the filtered key. Ratio, Attack, Threshold, Release and Depth share a single row. The Ratio, Threshold and Release rings adjust Knee, Hysteresis and Hold respectively. Drag the graph guides and Timing inset to edit the same settings. The header ends with Global Bypass. In and Key sit on the left of the footer. Choose Gate or Duck in Mode. Lookahead shows Off or the selected advance. Open it to adjust the time and check host delay. Out and UI Scale follow. Use the header presets for starting sounds. Attack, Hold and Release are independent times in milliseconds. Depth displays the cut in dB.
 - `presets/factory/`: the Factory Presets, bundled into the plugin.

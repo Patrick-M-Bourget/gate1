@@ -123,6 +123,8 @@ Body::Body (PluginProcessor& p)
                                                                   &detector.display, &timing, &output })
         control->setExplicitFocusOrder (order++);
     plugkit::ui::gate::configurePanel (panelControls(), order);
+    attackKnob->setHint ("Shorter Attack opens the gate or starts ducking faster. Use Lookahead to preserve the start of a hit in Gate mode.");
+    staple::setHelp (*hold, "The detector remembers peaks for 10 ms. Hold adds time below the closing level before Release begins.", "Hold");
     tick (0.0);
 }
 

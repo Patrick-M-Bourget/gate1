@@ -587,7 +587,8 @@ TEST_CASE ("Every control says what it does in the help strip, and its buttons p
     CHECK (helpOf (body.thresholdControl().knob()).text == "Set the opening level. Drag the outer ring to adjust hysteresis.");
     CHECK (helpOf (body.depthControl().knob()).text == "Set the maximum attenuation in Gate or Duck mode.");
     CHECK (helpOf (footerOf (host).ahead.readout).text.contains ("10 ms"));
-    CHECK (helpOf (body.knob (ids::attackId)).text == "Set how quickly the gate opens or ducking begins.");
+    CHECK (helpOf (body.knob (ids::attackId)).text.contains ("Lookahead"));
+    CHECK (helpOf (body.holdRing()).text.contains ("10 ms"));
     CHECK (helpOf (body.hysteresisRing()).text.endsWith ("below Threshold the signal must fall to close the gate."));
     for (auto* item : std::initializer_list<juce::Component*> { &footerOf (host).ahead.power, &footerOf (host).ahead.time })
     {
