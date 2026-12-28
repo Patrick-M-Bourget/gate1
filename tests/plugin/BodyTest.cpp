@@ -366,7 +366,7 @@ TEST_CASE ("The default gate fits one continuous row and keeps Threshold centred
         CHECK (body.getLocalBounds().contains (strip.getBounds()));
         CHECK (juce::roundToInt (strip.bulgeHeight()) == staple::ControlStrip::bulgeHeightFor (body.thresholdControl().knob().getDiameter()));
         CHECK (std::abs (inBody (body.thresholdControl()).getCentreX() - body.getWidth() / 2) <= 1);
-        int edge = strip.getX(), focusOrder = 1;
+        int edge = strip.getX(), focusOrder = body.outputMeter().getExplicitFocusOrder() + 1;
         for (auto* control : std::initializer_list<juce::Component*> {
                  &body.ratioControl(), &body.sideKnob (ids::attackId), &body.thresholdControl(),
                  &body.sideKnob (ids::releaseId), &body.depthControl() })
@@ -386,6 +386,33 @@ TEST_CASE ("The default gate fits one continuous row and keeps Threshold centred
         body.views().segment (0).onClick();
         CHECK (body.timingInset().getBottom() < strip.getY());
     }
+}
+
+TEST_CASE ("Tab reaches the Gate display and Key Listen before Output and the panel in both views")
+{
+    Editor host;
+    auto& body = bodyOf (host);
+    const bool filters = GENERATE (false, true);
+    host.set (ids::keyHighPassOnId, 1.0f);
+    body.views().segment (filters ? 1 : 0).onClick();
+    host.settle();
+    auto order = body.createKeyboardFocusTraverser()->getAllComponents (&body);
+    const auto index = [&] (juce::Component& control) {
+        const auto it = std::find (order.begin(), order.end(), &control);
+        REQUIRE (it != order.end());
+        return it - order.begin();
+    };
+    CHECK (index (body.views().segment (1)) < index (body.keyListenButton()));
+    CHECK (index (body.keyListenButton()) < index (body.outputMeter()));
+    if (filters)
+    {
+        auto& slope = body.keyFilterSlopeSwitch().segment (0);
+        CHECK (index (body.keyListenButton()) < index (slope));
+        CHECK (index (slope) < index (body.outputMeter()));
+    }
+    CHECK (index (body.outputMeter()) < index (body.knob (ids::ratioId)));
+    CHECK (index (body.knob (ids::ratioId)) < index (body.kneeRing()));
+    CHECK (index (body.knob (ids::releaseId)) < index (body.holdRing()));
 }
 
 TEST_CASE ("Key Listen releases on button up, hiding the editor or closing it")
@@ -409,6 +436,17 @@ TEST_CASE ("Key Listen releases on button up, hiding the editor or closing it")
     CHECK (host.settleUntil ([&] { return caption->getName() == "OUT"; }));
     CHECK (body.outputMeter().getTitle() == "Output Meter");
     CHECK_FALSE (host.processor.keyListen());
+    // Escape cancels a keyboard audition even before the original Space is released.
+    REQUIRE (host.hold (juce::KeyPress (juce::KeyPress::spaceKey)));
+    REQUIRE (host.processor.keyListen());
+    CHECK (listen.getDescription().contains ("Escape"));
+    REQUIRE (host.editor->getPeer()->handleKeyPress (juce::KeyPress (juce::KeyPress::escapeKey)));
+    CHECK_FALSE (host.processor.keyListen());
+    REQUIRE (host.hold (juce::KeyPress (juce::KeyPress::spaceKey)));
+    CHECK_FALSE (host.processor.keyListen());
+    host.release();
+    CHECK_FALSE (listen.getDescription().contains ("Escape"));
+
     host.settle();
     CHECK_FALSE (host.processor.keyListen());
     listen.setState (juce::Button::buttonDown);
@@ -469,11 +507,12 @@ TEST_CASE ("The Key Filter Slope switch picks 12, 24 or 48 dB/oct for both key f
     host.set (ids::keyHighPassOnId, 0.0f);
     host.set (ids::keyLowPassOnId, 0.0f);
     REQUIRE (host.settleUntil ([&] { return ! slope.isEnabled(); }));
+    CHECK (staple::helpAt (&slope.segment (1), &body).text.startsWith ("Enable a cut"));
     host.set (ids::keyHighPassOnId, 1.0f);
     REQUIRE (host.settleUntil ([&] { return slope.isEnabled(); }));
     CHECK (slope.chosen() == 0);
     CHECK (slope.segment (2).getTitle() == "48");
-    CHECK (staple::helpAt (&slope.segment (1), &body).text == "Enable a cut to set the slope shared by both filters.");
+    CHECK (staple::helpAt (&slope.segment (1), &body).text.contains ("both cuts filter the key"));
     const int steps = host.processor.session().editHistory().undoSteps();
     click (slope.segment (2));
     host.settleUntil ([&] { return host.processor.heldSettings().keyFilterSlope > 40.0; });

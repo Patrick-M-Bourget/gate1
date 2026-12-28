@@ -117,7 +117,12 @@ Body::Body (PluginProcessor& p)
     plugkit::ui::gate::configureRow ({ response.hero, thresholdHero, depthHero }, *hysteresis, parameter (ids::hysteresisId));
     plugkit::ui::gate::linkGuides (thresholdHero.knob(), depthHero.knob(), threshold, close, depth);
     detector.onListen = [&p] (bool held) { p.setKeyListen (held); };
-    plugkit::ui::gate::configurePanel (panelControls());
+    // Follow the visual order in both views, skipping hidden or disabled controls.
+    int order = 1;
+    for (auto* control : std::initializer_list<juce::Component*> { &detector.views, &detector.listen, &detector.slope,
+                                                                  &detector.display, &timing, &output })
+        control->setExplicitFocusOrder (order++);
+    plugkit::ui::gate::configurePanel (panelControls(), order);
     tick (0.0);
 }
 
