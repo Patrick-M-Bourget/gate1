@@ -99,6 +99,7 @@ struct Settings
     bool globalBypass = false;
     double inputGainDb = 0, inputPan = 0;
     double mix = 1;
+    plugkit::dynamics::GateStyle style = plugkit::dynamics::GateStyle::Classic;
 
 #if defined(__GNUC__)
     #pragma GCC diagnostic push

@@ -53,6 +53,11 @@ TEST_CASE ("Snapshots: the editor with and without key filtering, with hits play
     host.settleAnimations();
     harness::writeSnapshot (*host.editor, "gate", {}, 2.0f);
 
+    host.set (gate1::parameters::styleId, 2.0f);
+    host.set (gate1::parameters::attackId, 1.0f);
+    host.settleAnimations();
+    harness::writeSnapshot (*host.editor, "drums", {}, 2.0f);
+
     host.set (gate1::parameters::keyHighPassOnId, 1.0f);
     host.settle();
     playHits (host, 1.2);

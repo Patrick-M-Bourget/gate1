@@ -8,6 +8,13 @@ namespace gate1
 
 namespace
 {
+juce::String styleItem (int index)
+{
+    static const juce::StringArray items { "Classic (original response)", "Clean (smooth opening)", "Drums (fast transients)",
+                                            "Vocal (bridge short pauses)", "Guitar (preserve pick attack)", "Bass (steady low notes)" };
+    return items[index];
+}
+
 plugkit::ui::OutputPopover::Options outputPopoverOptions()
 {
     plugkit::ui::OutputPopover::Options options;
@@ -26,10 +33,14 @@ Footer::Footer (PluginProcessor& p)
     : PluginFooter (p, p.parameterState(), p.session(), footerConfig (p)),
       ahead (*p.parameterState().getParameter (parameters::lookaheadOnId), *p.parameterState().getParameter (parameters::lookaheadId)),
       mode (*p.parameterState().getParameter (parameters::gateModeId), p.session().editHistory(), "Mode"),
-      key (*p.parameterState().getParameter (parameters::detectionSourceId), p.session().editHistory(), "Key", plugkit::ui::FooterSelector::sidechainKey (p))
+      key (*p.parameterState().getParameter (parameters::detectionSourceId), p.session().editHistory(), "Key", plugkit::ui::FooterSelector::sidechainKey (p)),
+      style (*p.parameterState().getParameter (parameters::styleId), p.session().editHistory(), "Style",
+             { .available = [&p] { return p.heldSettings().gateMode == plugkit::dynamics::GateMode::Gate; }, .item = styleItem })
 {
     staple::setHelp (key, "Listen to this track or a sidechain. No bus? Enable the sidechain in your DAW or Gate stays open.", "Key");
     addLeft (key);
+    staple::setHelp (style, "Choose the opening curve and peak memory without moving the controls. Duck keeps its own timing.", "Style");
+    addRight (style);
     plugkit::ui::gate::mountSettings (*this, ahead, mode);
 }
 

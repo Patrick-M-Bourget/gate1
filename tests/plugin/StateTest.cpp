@@ -46,7 +46,7 @@ TEST_CASE ("A saved session restores every parameter in a new instance")
         { ids::keyHighPassOnId, 1.0f },    { ids::keyHighPassId, 180.0f },   { ids::keyLowPassOnId, 1.0f },
         { ids::keyLowPassId, 6000.0f },    { ids::keyFilterSlopeId, 2.0f },  { ids::outputGainId, -7.5f },
         { ids::outputPanId, -40.0f },     { ids::panModeId, 1.0f },        { ids::phaseInvertId, 1.0f },     { ids::autoGainId, 1.0f },
-        { ids::globalBypassId, 1.0f }, { "input_gain", -3.0f }, { "input_pan", 50.0f }, { "mix", 37.0f },
+        { ids::globalBypassId, 1.0f }, { "input_gain", -3.0f }, { "input_pan", 50.0f }, { "mix", 37.0f }, { ids::styleId, 4.0f },
     };
     host::TemporaryProcessor saved;
     for (const auto& [id, plain] : values)
@@ -190,4 +190,54 @@ TEST_CASE ("Version 2 preset and A/B snapshots retain their effective times as i
     CHECK_FALSE (current.toXmlString().contains ("gate_source"));
     CHECK_FALSE (current.toXmlString().contains ("gate_character"));
     CHECK_FALSE (current.toXmlString().contains ("_trim"));
+}
+
+TEST_CASE ("Old sessions restore Classic even over Drums and new sessions keep Style on both sides")
+{
+    namespace ids = gate1::parameters;
+    using plugkit::ui::CompareSide;
+    using plugkit::dynamics::GateStyle;
+    const juce::ScopedJuceInitialiser_GUI juce;
+    host::TemporaryProcessor processor;
+    auto& session = processor.session();
+    set (processor, ids::styleId, 2.0f);
+    REQUIRE (session.restore (juce::ValueTree::fromXml ("<gate1 version='3'/>")));
+    CHECK (processor.heldSettings().style == GateStyle::Classic);
+    set (processor, ids::styleId, 2.0f);
+    session.selectCompareSide (CompareSide::B);
+    set (processor, ids::styleId, 3.0f);
+    const auto saved = session.saved();
+    REQUIRE (session.restore (saved));
+    CHECK (processor.heldSettings().style == GateStyle::Vocal);
+    session.selectCompareSide (CompareSide::A);
+    CHECK (processor.heldSettings().style == GateStyle::Drums);
+}
+
+TEST_CASE ("All legacy Sources retain their first knot, logarithmic midpoint and next knot in Classic")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    host::TemporaryProcessor processor;
+    struct Segment { int index; double end, attack, hold, release, nextAttack, nextHold, nextRelease; };
+    const Segment segments[] {
+        { 0, 0.3, 0.02, 15, 40, 0.05, 30, 80 },
+        { 1, 0.4, 0.5, 20, 100, 2, 50, 250 },
+        { 2, 0.25, 0.05, 5, 20, 0.1, 10, 40 },
+        { 3, 0.5, 0.2, 15, 60, 1, 60, 250 }
+    };
+    for (const auto& s : segments)
+        for (const double t : { 0.0, 0.5, 1.0 })
+        {
+            CAPTURE (s.index, t);
+            set (processor, gate1::parameters::styleId, 2.0f);
+            auto legacy = juce::ValueTree ("gate1", { { "version", 2 } });
+            legacy.appendChild (juce::ValueTree ("PARAM", { { "id", "gate_source" }, { "value", s.index } }), nullptr);
+            legacy.appendChild (juce::ValueTree ("PARAM", { { "id", "gate_character" }, { "value", t * s.end } }), nullptr);
+            REQUIRE (processor.session().loadPreset (legacy, "Legacy"));
+            const auto settings = processor.heldSettings();
+            const auto expected = [t] (double a, double b) { return t < 0.25 ? a : t > 0.75 ? b : std::sqrt (a * b); };
+            CHECK (settings.style == plugkit::dynamics::GateStyle::Classic);
+            CHECK_THAT (settings.attackMs, Catch::Matchers::WithinRel (expected (s.attack, s.nextAttack), 1.0e-5));
+            CHECK_THAT (settings.holdMs, Catch::Matchers::WithinAbs (expected (s.hold, s.nextHold), 0.006));
+            CHECK_THAT (settings.releaseMs, Catch::Matchers::WithinRel (expected (s.release, s.nextRelease), 1.0e-5));
+        }
 }

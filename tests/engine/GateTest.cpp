@@ -468,3 +468,49 @@ TEST_CASE ("PlugKit Auto Gate admits a quiet close-mic hit and its ring below a 
         CHECK_THAT (wet.back(), WithinRel (0.0000001f, 0.001f));
     }
 }
+
+TEST_CASE ("Drums completes a cubic opening in one Attack and leaves Duck unchanged")
+{
+    auto input = constant (1, second, 0.0001f);
+    std::fill_n (input[0].begin() + 24000, 4800, 0.25f);
+    const auto render = [&] (bool fast, GateMode mode, int block) {
+        auto engine = prepared ({ .gateMode = mode, .attackMs = 1.0, .releaseMs = 25.0,
+                                 .style = fast ? plugkit::dynamics::GateStyle::Drums : plugkit::dynamics::GateStyle::Classic }, 1);
+        auto output = input;
+        play (*engine, output, {}, block);
+        return output;
+    };
+    const auto normal = render (false, GateMode::Gate, blockSize);
+    const auto fast = render (true, GateMode::Gate, blockSize);
+    const auto loss = [] (const Channels& audio) { return -20.0 * std::log10 (audio[0][24047] / 0.25); };
+    CHECK_THAT (loss (normal), WithinRel (40.0 / std::exp (1.0), 0.001));
+    CHECK (loss (fast) < 0.001);
+    CHECK_THAT (-20.0 * std::log10 (fast[0][24023] / 0.25), WithinRel (5.0, 0.001));
+    CHECK (fast == render (true, GateMode::Gate, 37));
+    CHECK (std::equal (fast[0].begin(), fast[0].begin() + 24000, normal[0].begin()));
+    CHECK (std::equal (fast[0].begin() + 28800, fast[0].end(), normal[0].begin() + 28800));
+    CHECK (render (true, GateMode::Duck, 37) == render (false, GateMode::Duck, 37));
+}
+
+TEST_CASE ("Drums separates a quiet ghost note from bleed and repeats after a transport restart")
+{
+    using plugkit::dynamics::GateStyle;
+    // Alternating 2 ms bursts at -41 and -39 dBFS surround the -40 dB threshold.
+    const auto input = constant (1, second, 0.1f);
+    auto key = constant (1, second, 0.0f);
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto burst = sine (1, 96, std::pow (10.0, (i % 2 == 0 ? -41.0 : -39.0) / 20.0));
+        std::copy (burst.front().begin(), burst.front().end(), key.front().begin() + 12000 + i * 9600);
+    }
+    auto engine = prepared ({ .holdMs = 0.0, .releaseMs = 10.0, .hysteresisDb = 0.0,
+                              .detectionSource = DetectionSource::External, .style = GateStyle::Drums }, 1);
+    auto wet = input;
+    play (*engine, wet, key);
+    for (size_t i = 0; i < 4; ++i)
+        CHECK_THAT (wet[0][12000 + i * 9600 + 72], WithinRel (i % 2 == 0 ? 0.001f : 0.1f, 0.001f));
+    engine->prepare (sampleRate, blockSize, 1);
+    auto replay = input;
+    play (*engine, replay, key, 61);
+    CHECK (wet == replay);
+}

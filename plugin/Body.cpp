@@ -124,7 +124,7 @@ Body::Body (PluginProcessor& p)
         control->setExplicitFocusOrder (order++);
     plugkit::ui::gate::configurePanel (panelControls(), order);
     attackKnob->setHint ("Shorter Attack opens the gate or starts ducking faster. Use Lookahead to preserve the start of a hit in Gate mode.");
-    staple::setHelp (*hold, "The detector remembers peaks for 10 ms. Hold adds time below the closing level before Release begins.", "Hold");
+
     tick (0.0);
 }
 
@@ -179,6 +179,20 @@ plugkit::ui::gate::PanelControls Body::panelControls()
 void Body::tick (double)
 {
     const auto settings = processor.heldSettings();
+
+    namespace dynamics = plugkit::dynamics;
+    const auto style = settings.gateMode == dynamics::GateMode::Duck ? dynamics::GateStyle::Classic : settings.style;
+    if (displayedStyle != style)
+    {
+        displayedStyle = style;
+        timing.riseAt = {};
+        if (dynamics::finiteOpening (style))
+            timing.riseAt = [style] (float t) { return static_cast<float> (1.0 - dynamics::openingResidual (style, 1.0 - t)); };
+        timing.repaint();
+        const auto memory = std::max (dynamics::GateSettings {}.levelHoldMs, dynamics::styleHoldMs (style));
+        staple::setHelp (*hold, "The detector remembers peaks for " + timeText (memory)
+                                + ". Hold adds time below the closing level before Release begins.", "Hold");
+    }
 
     // The main row's readings.
     depthHero.setValueText (readoutText (ids::rangeId, settings.rangeDb));

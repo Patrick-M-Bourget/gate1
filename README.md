@@ -2,6 +2,12 @@
 
 An audio effect plugin (VST3, AU, AAX, CLAP and Standalone) built on [plugkit](https://github.com/Patrick-M-Bourget/plugkit), pinned at `PLUGKIT_TAG` in `plugkit.conf`. It started from plugkit's new-plugin template at 209d2d615597c9552c5d640b7c734d70fe327bc7.
 
+## Choosing a Style
+
+In the footer, choose **Drums** to keep the leading edge of a hit without adding latency. Try **Bass** if low notes flutter, **Vocal** to bridge short gaps, **Guitar** for pick attacks or **Clean** for a smoother opening. **Classic** is the original response and the default. Switching Style keeps the knob settings. Duck remembers the selection and disables it until Gate returns.
+
+[Style measurements, presets and reproduction](tools/gate-lab/STYLES.md) · [Drums screenshot](screenshots/improve/transient-opening/drums.png)
+
 ## Layout
 
 - [Gate lab](tools/gate-lab/README.md) compares transient loss, retriggering and expansion against Pro-G, with local VST3 rerun instructions.

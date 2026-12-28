@@ -125,11 +125,13 @@ TEST_CASE ("A NaN or infinite sample on the Sidechain is heard as silence, and t
             REQUIRE (std::abs (a[ch][i] - b[ch][i]) < 1.0e-6f);
 }
 
-TEST_CASE ("Gate Attack, Hold and Release take the same time at every sample rate a host runs at")
+TEST_CASE ("Gate closing time is stable across sample rates for each style")
 {
     // A loud burst, then quiet: how long the closed Gate takes to reach Range after the burst ends, in ms, should not
     // depend on the rate.
-    const gate1::Settings settings { .thresholdDb = -30.0, .rangeDb = 40.0, .attackMs = 1.0, .holdMs = 50.0, .releaseMs = 100.0 };
+    using plugkit::dynamics::GateStyle;
+    const auto style = GENERATE (GateStyle::Classic, GateStyle::Clean, GateStyle::Drums, GateStyle::Vocal, GateStyle::Guitar, GateStyle::Bass);
+    const gate1::Settings settings { .thresholdDb = -30.0, .rangeDb = 40.0, .attackMs = 1.0, .holdMs = 50.0, .releaseMs = 100.0, .style = style };
     double reference = -1.0;
     for (const double rate : { 44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0 })
     {

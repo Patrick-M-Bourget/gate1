@@ -63,7 +63,7 @@ TEST_CASE ("Key follows Input and the Gate settings lead into Output in visual a
     host.settle();
     juce::Component* previous = nullptr;
     for (auto* item : std::initializer_list<juce::Component*> {
-             &bar.inputReadout(), &bar.keySelector(), &bar.modeSelector(),
+             &bar.inputReadout(), &bar.keySelector(), &bar.styleSelector(), &bar.modeSelector(),
              &bar.ahead.readout, &bar.outputReadout(), &bar.uiScaleMenu() })
     {
         CAPTURE (item->getName(), item->getX(), item->getWidth());
@@ -74,7 +74,7 @@ TEST_CASE ("Key follows Input and the Gate settings lead into Output in visual a
         {
             const auto gap = item->getX() - previous->getRight();
             CHECK (gap >= 4);
-            if (item != &bar.modeSelector())
+            if (item != &bar.styleSelector())
                 CHECK (gap <= footer::gap);
             CHECK (item->getExplicitFocusOrder() > previous->getExplicitFocusOrder());
         }
@@ -83,7 +83,7 @@ TEST_CASE ("Key follows Input and the Gate settings lead into Output in visual a
     CHECK (bar.inputReadout().getX() == footer::inset);
     CHECK (bar.keySelector().getX() == bar.inputReadout().getRight() + footer::gap);
     CHECK (bar.uiScaleMenu().getRight() == bar.getWidth() - footer::inset);
-    for (auto* selector : { &bar.keySelector(), &bar.modeSelector() })
+    for (auto* selector : { &bar.keySelector(), &bar.styleSelector(), &bar.modeSelector() })
         CHECK (selector->getWidth() == selector->getIdealWidth());
     CHECK (bar.modeSelector().getLabel() == "Mode");
     CHECK (bar.modeSelector().chip().getTitle() == "Gate Mode");
@@ -166,4 +166,38 @@ TEST_CASE ("Every control says what it does in the help strip, hidden panels' to
     Editor host;
     INFO (staple::describeControlsWithoutHelp (*host.editor, true));
     CHECK (staple::controlsWithoutHelp (*host.editor, true).empty());
+}
+
+TEST_CASE ("Style follows host automation and undo, preserves Attack and is inactive in Duck")
+{
+    namespace ids = gate1::parameters;
+    Editor host;
+    auto& editor = dynamic_cast<gate1::PluginEditor&> (*host.editor);
+    auto& selector = editor.footer().styleSelector();
+    auto& chip = selector.chip();
+    host.settle();
+    REQUIRE (chip.getButtonText() == "Classic");
+    const auto menu = chip.menu();
+    REQUIRE (menu.getNumItems() == 6);
+    juce::PopupMenu::MenuItemIterator items (menu);
+    for (const auto* label : { "Classic", "Clean", "Drums", "Vocal", "Guitar", "Bass" })
+    {
+        REQUIRE (items.next());
+        CHECK (items.getItem().text.startsWith (label + juce::String (" (")));
+    }
+    const auto attack = host.value (ids::attackId);
+    chip.pick (2);
+    REQUIRE (host.settleUntil ([&] { return chip.getButtonText() == "Drums" && editor.body().timingInset().riseAt; }));
+    CHECK (host.processor.heldSettings().style == plugkit::dynamics::GateStyle::Drums);
+    CHECK (editor.body().timingInset().riseAt (0.5f) == 0.875f);
+    CHECK (host.value (ids::attackId) == attack);
+    host.processor.session().editHistory().undo();
+    REQUIRE (host.settleUntil ([&] { return chip.getButtonText() == "Classic"; }));
+    host.set (ids::styleId, 5.0f);
+    REQUIRE (host.settleUntil ([&] { return chip.getButtonText() == "Bass"; }));
+    host.set (ids::gateModeId, 1.0f);
+    REQUIRE (host.settleUntil ([&] { return ! chip.isEnabled(); }));
+    host.set (ids::gateModeId, 0.0f);
+    REQUIRE (host.settleUntil ([&] { return chip.isEnabled(); }));
+    CHECK (chip.getButtonText() == "Bass");
 }
