@@ -269,6 +269,30 @@ TEST_CASE ("Key Listen plays the key in place of the audio, and lets go bit for 
     CHECK (output == input);
 }
 
+TEST_CASE ("Mix, Bypass and Key Listen retain the input from before the switch under Lookahead")
+{
+    for (int reference = 0; reference < 3; ++reference)
+    {
+        CAPTURE (reference);
+        gate1::Settings settings { .thresholdDb = -3.0, .rangeDb = 90.0, .releaseMs = 5.0, .lookaheadOn = true };
+        auto engine = prepared (settings);
+        auto quiet = constant (2, second, 0.001f);
+        play (*engine, quiet);
+        REQUIRE (std::abs (quiet.front().back()) < 0.000001f);
+
+        // Start a fade with silence at the input. For the first 256 samples
+        // every reference should still be reading the earlier quiet signal.
+        settings.mix = reference == 0 ? 0.0 : 1.0;
+        settings.globalBypass = reference == 1;
+        settings.keyListen = reference == 2;
+        engine->setSettings (settings);
+        auto silence = constant (2, 256, 0.0f);
+        play (*engine, silence);
+        for (const auto& channel : silence)
+            CHECK (channel.back() > 0.0001f);
+    }
+}
+
 TEST_CASE ("The key filters shape what the Gate hears, and leave the audio alone")
 {
     // A loud 50 Hz key keeps a quiet track open; with the Key High-Pass at 1 kHz the Gate barely hears it and closes.
