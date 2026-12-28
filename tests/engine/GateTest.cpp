@@ -363,3 +363,27 @@ TEST_CASE ("The Engine plays the same however the host cuts its blocks")
     play (b, cut, {}, 37);
     CHECK (whole == cut);
 }
+
+TEST_CASE ("Mix, Bypass and Key Listen retain the input from before the switch under Lookahead")
+{
+    for (int reference = 0; reference < 3; ++reference)
+    {
+        CAPTURE (reference);
+        gate1::Settings settings { .thresholdDb = -3.0, .rangeDb = 90.0, .releaseMs = 5.0, .lookaheadOn = true };
+        auto engine = prepared (settings);
+        auto quiet = constant (2, second, 0.001f);
+        play (*engine, quiet);
+        REQUIRE (std::abs (quiet.front().back()) < 0.000001f);
+
+        // Start a fade with silence at the input. For the first 256 samples
+        // every reference should still be reading the earlier quiet signal.
+        settings.mix = reference == 0 ? 0.0 : 1.0;
+        settings.globalBypass = reference == 1;
+        settings.keyListen = reference == 2;
+        engine->setSettings (settings);
+        auto silence = constant (2, 256, 0.0f);
+        play (*engine, silence);
+        for (const auto& channel : silence)
+            CHECK (channel.back() > 0.0001f);
+    }
+}

@@ -113,6 +113,16 @@ plugkit::OutputLevel Engine::readOutputLevel (int channel)
 
 namespace
 {
+// A settled zero share never reads its reference. Keep the latency
+// history current so the first sample of a later fade is still aligned.
+void delayReference (plugkit::DelayLine& line, const plugkit::Smoother& share, ConstAudioBlock source, AudioBlock reference, int delay)
+{
+    if (share.isSettled() && share.value() == 0.0)
+        line.write (source);
+    else
+        line.process (source, reference, delay);
+}
+
 float peakOf (const float* samples, int count)
 {
     float peak = 0.0f;
@@ -160,9 +170,7 @@ void Engine::processPiece (AudioBlock main, const ConstAudioBlock* sidechain)
         gate.startRun();
     // The input as it came in, delayed by the latency into time with the Gate's output, for Global Bypass to play.
     const AudioBlock dryPiece { dryPointers.data(), main.numChannels, main.numSamples };
-    for (int ch = 0; ch < main.numChannels; ++ch)
-        std::copy (main.channels[ch], main.channels[ch] + main.numSamples, dryPiece.channels[ch]);
-    dryDelay.process ({ dryPiece.channels, dryPiece.numChannels, dryPiece.numSamples }, dryPiece, gate.latencySamples());
+    delayReference (dryDelay, bypassShare, { main.channels, main.numChannels, main.numSamples }, dryPiece, gate.latencySamples());
 
     input.process (main);
     for (int ch = 0; ch < main.numChannels; ++ch)
@@ -172,7 +180,7 @@ void Engine::processPiece (AudioBlock main, const ConstAudioBlock* sidechain)
         autoGain.measureInput ({ main.channels, main.numChannels, main.numSamples });
     // Reuse Key Listen scratch until the detector signal is collected below.
     const AudioBlock parallel { heardPointers.data(), main.numChannels, main.numSamples };
-    parallelDelay.process ({ main.channels, main.numChannels, main.numSamples }, parallel, gate.latencySamples());
+    delayReference (parallelDelay, dryShare, { main.channels, main.numChannels, main.numSamples }, parallel, gate.latencySamples());
     gate.process (main, sidechain, [this] (double g) { smallestGain = std::min (smallestGain, g); });
 
     plugkit::crossfade (dryShare, main, { parallel.channels, parallel.numChannels, parallel.numSamples });
@@ -180,18 +188,19 @@ void Engine::processPiece (AudioBlock main, const ConstAudioBlock* sidechain)
     // it follows, a mono key on both, and a stereo key on a mono track as the average of its two. The Gate's detection
     // signal ran ahead of the audio by its Gate Lookahead; delayed by the rest of the latency, it plays in time.
     const auto& keySignal = gate.detectionSignal();
-    for (int ch = 0; ch < main.numChannels; ++ch)
-        for (int i = 0; i < main.numSamples; ++i)
-            heardPointers[static_cast<std::size_t> (ch)][i] =
-                keySignal.numChannels == 1   ? keySignal.channels[0][i]
-                : main.numChannels == 1      ? 0.5f * (keySignal.channels[0][i] + keySignal.channels[1][i])
-                                             : keySignal.channels[ch][i];
-    keyTap.push (main.numSamples, [&] (int i) {
-        return main.numChannels == 1 ? heardPointers[0][i] : 0.5f * (heardPointers[0][i] + heardPointers[1][i]);
-    });
     const AudioBlock heardPiece { heardPointers.data(), main.numChannels, main.numSamples };
-    keyDelay.process ({ heardPiece.channels, heardPiece.numChannels, heardPiece.numSamples }, heardPiece,
-                      gate.latencySamples() - gate.detectionLeadSamples());
+    ConstAudioBlock key { keySignal.channels, keySignal.numChannels, main.numSamples };
+    if (key.numChannels != main.numChannels)
+    {
+        for (int ch = 0; ch < main.numChannels; ++ch)
+            for (int i = 0; i < main.numSamples; ++i)
+                heardPiece.channels[ch][i] = key.numChannels == 1 ? key.channels[0][i] : 0.5f * (key.channels[0][i] + key.channels[1][i]);
+        key = { heardPiece.channels, heardPiece.numChannels, heardPiece.numSamples };
+    }
+    keyTap.push (main.numSamples, [&] (int i) {
+        return main.numChannels == 1 ? key.channels[0][i] : 0.5f * (key.channels[0][i] + key.channels[1][i]);
+    });
+    delayReference (keyDelay, listenShare, key, heardPiece, gate.latencySamples() - gate.detectionLeadSamples());
 
     // Key Listen fades the output to the key and back; let go and settled, the audio plays bit for bit.
     plugkit::crossfade (listenShare, main, { heardPiece.channels, heardPiece.numChannels, heardPiece.numSamples });
