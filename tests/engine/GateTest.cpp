@@ -2,6 +2,7 @@
 // through the Engine as the Plugin Shell drives it (the spec's Tests section).
 
 #include "gate1/Engine.h"
+#include <plugkit/test/Signals.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -362,4 +363,84 @@ TEST_CASE ("The Engine plays the same however the host cuts its blocks")
     auto& b = *bHeld;
     play (b, cut, {}, 37);
     CHECK (whole == cut);
+}
+
+TEST_CASE ("A snare hit bridges a short gap and keeps a low ring above the closing level audible")
+{
+    // After a closed lead-in, a 5 ms burst, 6 ms gap, then 80 Hz at -44.4 dB, between Open and Close.
+    auto drum = constant (1, second, 0.0f);
+    plugkit::test::Noise noise (115);
+    for (int i = 24000; i < 24240; ++i)
+        drum[0][static_cast<size_t> (i)] = 0.2f * noise();
+    const auto ring = sine (1, 12000, 0.006, 80.0);
+    std::copy (ring.front().begin(), ring.front().end(), drum.front().begin() + 24528);
+    const auto input = drum;
+    const auto run = [&] (double hysteresis) {
+        auto engine = prepared ({ .holdMs = 0.0, .releaseMs = 5.0, .hysteresisDb = hysteresis }, 1);
+        auto output = input;
+        play (*engine, output);
+        return output;
+    };
+    const auto kept = run (6.0);
+    const auto cut = run (0.0);
+    // Include the first peak and every subsequent half cycle. A gap longer than the level hold would lose the ring.
+    for (size_t i = 24528 + 150; i < 36528; i += 300)
+    {
+        CHECK_THAT (kept[0][i], WithinRel (input[0][i], 0.001f));
+        if (i > 28000)
+            CHECK_THAT (cut[0][i], WithinRel (0.01f * input[0][i], 0.001f));
+    }
+}
+
+TEST_CASE ("An External Key High-Pass rejects kick bleed but lets the snare open the Gate")
+{
+    auto key = constant (1, second, 0.0f);
+    const auto kick = sine (1, 4800, 0.1, 60.0);
+    std::copy (kick.front().begin(), kick.front().end(), key.front().begin() + 12000);
+    plugkit::test::Noise noise (44);
+    for (int i = 30000; i < 30480; ++i)
+        key[0][static_cast<size_t> (i)] = 0.2f * noise();
+    for (const bool filter : { false, true })
+    {
+        auto engine = prepared ({ .releaseMs = 10.0, .detectionSource = DetectionSource::External,
+                                  .keyHighPassOn = filter, .keyHighPassHz = 1000.0 }, 1);
+        auto audio = constant (1, second, 0.1f);
+        play (*engine, audio, key);
+        const auto& wet = audio.front();
+        CHECK_THAT (*std::max_element (wet.begin() + 12000, wet.begin() + 18000),
+                    WithinRel (filter ? 0.001f : 0.1f, 0.001f));
+        CHECK_THAT (wet[29999], WithinRel (0.001f, 0.001f));
+        CHECK_THAT (wet[30479], WithinRel (0.1f, 0.001f));
+    }
+}
+
+TEST_CASE ("PlugKit Auto Gate admits a quiet close-mic hit and its ring below a fixed threshold")
+{
+    // gate1 exposes manual timing. Exercise the pinned stage directly for its optional automatic setting.
+    for (const bool automatic : { false, true })
+    {
+        plugkit::dynamics::GateStage stage;
+        stage.prepare (sampleRate, 1);
+        stage.setSettings ({ .on = true, .automatic = automatic, .rangeDb = 40.0, .releaseMs = 10.0 },
+                           DetectionSource::Internal, {}, true);
+        auto drum = constant (1, second, 0.00001f);
+        plugkit::test::Noise noise (44);
+        for (int i = 12000; i < 12480; ++i)
+            drum[0][static_cast<size_t> (i)] = 0.008f * noise();
+        const auto ring = sine (1, 9600, 0.002, 200.0);
+        std::copy (ring.front().begin(), ring.front().end(), drum.front().begin() + 12480);
+        auto& wet = drum.front();
+        const float hit = wet[12479];
+        for (int i = 0; i < second; i += plugkit::runSamples)
+        {
+            float* channel = wet.data() + i;
+            stage.startRun();
+            stage.process ({ &channel, 1, plugkit::runSamples }, nullptr);
+        }
+        const float gain = automatic ? 1.0f : 0.01f;
+        CHECK_THAT (wet[11999], WithinRel (0.0000001f, 0.001f));
+        CHECK_THAT (wet[12479], WithinRel (hit * gain, 0.001f));
+        CHECK_THAT (wet[21840 + 60], WithinRel (0.002f * gain, 0.001f));
+        CHECK_THAT (wet.back(), WithinRel (0.0000001f, 0.001f));
+    }
 }
