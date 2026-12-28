@@ -1,5 +1,7 @@
 # gate1 and Pro-G Classic
 
+The historical comparison below uses gate1 Classic. See [Style results](STYLES.md) for the new responses.
+
 For a close mic, start with gate1's fast opening. If the first edge still sounds soft, try 1 ms Lookahead. Enabling it costs 10 ms of host latency at any advance. At 1 ms Attack, try 5 ms advance instead. Longer advance also lets more of the preceding gap through.
 
 These are electrical measurements on synthetic bursts. They describe specific settings and signals. They cannot establish which plugin sounds better on a recording.

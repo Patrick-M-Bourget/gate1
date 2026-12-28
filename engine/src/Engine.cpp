@@ -23,7 +23,7 @@ constexpr int maxChannels = 2;
 void Engine::prepare (double sampleRate, int, int numChannels)
 {
     numChannels = std::clamp (numChannels, 1, maxChannels);
-    gate.prepare (sampleRate, numChannels, plugkit::dynamics::GateSettings {}.levelHoldMs, lookaheadBudgetMs);
+    gate.prepare (sampleRate, numChannels, plugkit::dynamics::maxStyleHoldMs, lookaheadBudgetMs);
     keyDelay.prepare (numChannels, gate1::latencySamples (true, sampleRate));
     input.prepare (sampleRate, numChannels);
     dryShare.configure (plugkit::glideTimeConstantSeconds * sampleRate, 1.0e-6);
@@ -74,7 +74,8 @@ plugkit::dynamics::GateSettings Engine::gateSettings() const
              .holdMs = current.holdMs,
              .hysteresisDb = current.hysteresisDb,
              .lookaheadOn = current.lookaheadOn,
-             .lookaheadMs = current.lookaheadMs };
+             .lookaheadMs = current.lookaheadMs,
+             .style = current.style };
 }
 
 plugkit::dynamics::DetectionEq Engine::keyFilters() const

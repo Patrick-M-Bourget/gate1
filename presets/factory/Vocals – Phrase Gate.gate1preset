@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<gate1 version="3">
+  <PARAM id="gate_style" value="3.0"/>
+  <PARAM id="gate_attack" value="3.0"/>
+  <PARAM id="gate_hold" value="65.0"/>
+  <PARAM id="gate_release" value="200.0"/>
+  <PARAM id="gate_range" value="16.0"/>
+  <PARAM id="gate_ratio" value="3.0"/>
+  <PARAM id="gate_knee" value="4.0"/>
+</gate1>

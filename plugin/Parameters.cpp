@@ -95,6 +95,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     table::addTo (layout, { Bool { globalBypassId, "Global Bypass", defaults.globalBypass } });
     plugkit::ui::addInputParameters (layout);
     plugkit::ui::addMixParameter (layout);
+    table::addTo (layout, { Choice { styleId, "Style", { "Classic", "Clean", "Drums", "Vocal", "Guitar", "Bass" }, 0 } });
     return layout;
 }
 
@@ -120,7 +121,8 @@ SettingsReader::SettingsReader (juce::AudioProcessorValueTreeState& parameters)
       globalBypass (parameters.getRawParameterValue (globalBypassId)),
       inputGain (parameters.getRawParameterValue ("input_gain")),
       inputPan (parameters.getRawParameterValue ("input_pan")),
-      mix (parameters.getRawParameterValue ("mix"))
+      mix (parameters.getRawParameterValue ("mix")),
+      style (parameters.getRawParameterValue (styleId))
 {
 }
 
@@ -152,7 +154,8 @@ Settings SettingsReader::read() const
              .globalBypass = on (globalBypass),
              .inputGainDb = plain (inputGain),
              .inputPan = plain (inputPan) / 100.0,
-             .mix = plain (mix) / 100.0 };
+             .mix = plain (mix) / 100.0,
+             .style = static_cast<plugkit::dynamics::GateStyle> (std::clamp (choice (style), 0, 5)) };
 }
 
 } // namespace gate1::parameters

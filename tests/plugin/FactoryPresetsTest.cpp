@@ -50,7 +50,7 @@ void moveEverything (juce::AudioProcessor& processor)
 
 } // namespace
 
-TEST_CASE ("The ten Factory Presets are bundled, named 'Category - Name' with an en dash, but Default")
+TEST_CASE ("The fifteen Factory Presets are bundled, named 'Category - Name' with an en dash, but Default")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
     host::TemporaryProcessor processor;
@@ -60,6 +60,11 @@ TEST_CASE ("The ten Factory Presets are bundled, named 'Category - Name' with an
     names.sort (false);
     const auto dash = juce::String::fromUTF8 (" \xe2\x80\x93 ");
     juce::StringArray expected { "Default",
+                                 "Bass" + dash + "Low Fundamentals",
+                                 "Guitar" + dash + "Pick Attack",
+                                 "Vocals" + dash + "Phrase Gate",
+                                 "Drums" + dash + "Fast Opening",
+                                 "Utility" + dash + "Clean Expansion",
                                  "Bass" + dash + "Noise",
                                  "Guitar" + dash + "High Gain",
                                  "Drums" + dash + "Kick",
@@ -79,7 +84,7 @@ TEST_CASE ("Every Factory Preset loads and restores each parameter exactly, and 
     host::TemporaryProcessor processor;
     auto& session = processor.session();
     const auto factory = session.presetLibrary().factoryPresets();
-    REQUIRE (factory.size() == 10);
+    REQUIRE (factory.size() == 15);
     for (const auto& preset : factory)
     {
         CAPTURE (preset.name);
@@ -181,6 +186,11 @@ TEST_CASE ("Each Factory Preset recalls its original attack, hold and release")
     struct Timing { double attackMs, holdMs, releaseMs; };
     const std::map<juce::String, Timing> tuned {
         { "Default", { 0.05, 40.0, 150.0 } },
+        { "Bass" + dash + "Low Fundamentals", { 1.0, 30.0, 180.0 } },
+        { "Guitar" + dash + "Pick Attack", { 1.0, 25.0, 120.0 } },
+        { "Vocals" + dash + "Phrase Gate", { 3.0, 65.0, 200.0 } },
+        { "Drums" + dash + "Fast Opening", { 1.0, 20.0, 100.0 } },
+        { "Utility" + dash + "Clean Expansion", { 3.0, 15.0, 120.0 } },
         { "Bass" + dash + "Noise", { 1.0, 60.0, 250.0 } },
         { "Drums" + dash + "Kick", { 0.05, 30.0, 80.0 } },
         { "Drums" + dash + "Snare", { 0.05, 40.0, 150.0 } },
@@ -209,5 +219,5 @@ TEST_CASE ("Each Factory Preset recalls its original attack, hold and release")
         CHECK_THAT (settings.releaseMs, WithinRel (want.releaseMs, 1.0e-5));
         ++checked;
     }
-    CHECK (checked == 10);
+    CHECK (checked == 15);
 }

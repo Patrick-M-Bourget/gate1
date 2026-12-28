@@ -98,6 +98,7 @@ private:
     plugkit::ui::CloseLine close;
     plugkit::ui::ThresholdLine threshold;
     staple::EnvelopeInset timing;
+    std::optional<plugkit::dynamics::GateStyle> displayedStyle;
     plugkit::ui::GainReductionMeter reduction;
     plugkit::ui::MeterLabel reductionLabel { "GR" };
     plugkit::ui::OutputMeter output;

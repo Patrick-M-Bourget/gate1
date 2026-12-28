@@ -40,6 +40,7 @@ inline constexpr const char* outputGainId = "output_gain";
 inline constexpr const char* outputPanId = "output_pan";
 inline constexpr const char* panModeId = "pan_mode";
 inline constexpr const char* phaseInvertId = "phase_invert";
+inline constexpr const char* styleId = "gate_style";
 // plugkit's: in no Preset or A/B side, and toggled by Cmd-B (plugkit/ui/PresetSettings.h).
 inline constexpr const char* globalBypassId = "global_bypass";
 
@@ -73,7 +74,7 @@ private:
     std::atomic<float>* keyFilterSlope;
     plugkit::ui::OutputParameterReader output;
     std::atomic<float>* globalBypass;
-    std::atomic<float> *inputGain, *inputPan, *mix;
+    std::atomic<float> *inputGain, *inputPan, *mix, *style;
 };
 
 } // namespace gate1::parameters
