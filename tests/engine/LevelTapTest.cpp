@@ -157,3 +157,23 @@ TEST_CASE ("The Output Level reads each main channel after Output Gain", "[level
     }
     REQUIRE (engine.readOutputLevel (2).peakDb == plugkit::levelFloorDb);
 }
+
+TEST_CASE ("The level history keeps a peak at every position, even across split runs", "[levels]")
+{
+    constexpr int samples = plugkit::runSamples;
+    for (int block : { 1, 7, samples })
+    {
+        auto engine = prepared ({ .globalBypass = true });
+        Channels audio (2, std::vector<float> (samples * samples, 0.125f));
+        for (int i = 0; i < samples; ++i)
+            audio[static_cast<size_t> (i % 2)][static_cast<size_t> (i * samples + i)] = -0.5f;
+        play (*engine, audio, block);
+        const auto records = readAll (*engine);
+        REQUIRE (records.size() == samples);
+        for (const auto& record : records)
+        {
+            CHECK_THAT (record.inputDb, WithinAbs (20.0 * std::log10 (0.5), 1e-9));
+            CHECK_THAT (record.outputDb, WithinAbs (record.inputDb, 1e-9));
+        }
+    }
+}

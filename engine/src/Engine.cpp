@@ -126,6 +126,18 @@ void delayReference (plugkit::DelayLine& line, const plugkit::Smoother& share, C
 
 float peakOf (const float* samples, int count)
 {
+    // Most pieces fill a run. Independent maxima break the serial
+    // dependency across all 16 samples without reading past a split run.
+    if (count == plugkit::runSamples)
+    {
+        std::array<float, 4> peaks {};
+        for (std::size_t i = 0; i < plugkit::runSamples; ++i)
+        {
+            auto& lane = peaks[i % peaks.size()];
+            lane = std::max (lane, std::isfinite (samples[i]) ? std::abs (samples[i]) : 0.0f);
+        }
+        return *std::max_element (peaks.begin(), peaks.end());
+    }
     float peak = 0.0f;
     for (int i = 0; i < count; ++i)
         if (std::isfinite (samples[i]))
