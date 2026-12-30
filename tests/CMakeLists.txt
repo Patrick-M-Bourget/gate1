@@ -12,6 +12,7 @@ include(Catch)
 add_executable(gate1_engine_tests
     engine/GateTest.cpp
     engine/LevelTapTest.cpp
+    engine/OpeningReplayTest.cpp
     engine/OutputGainTest.cpp
     engine/RealtimeSafetyTest.cpp
     engine/SoundnessTest.cpp
