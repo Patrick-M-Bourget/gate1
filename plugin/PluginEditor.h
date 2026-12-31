@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Body.h"
+#include "MarkPanel.h"
 #include "PluginProcessor.h"
 #include "plugkit/ui/EditorShell.h"
 #include "plugkit/ui/FooterSelector.h"
@@ -35,6 +36,8 @@ public:
     explicit PluginEditor (PluginProcessor& processor);
 
     // The body's area: what the plugin's own controls fill.
+    juce::TextButton marksButton{"Mark opening"};
+    MarkPanel panel;
     Body& body() { return bodyComponent; }
     Footer& footer() { return footerComponent; }
 

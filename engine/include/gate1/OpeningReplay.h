@@ -2,6 +2,7 @@
 
 #include "gate1/Engine.h"
 #include "gate1/MarkedOpening.h"
+#include "gate1/Guard.h"
 
 namespace gate1
 {
@@ -38,6 +39,10 @@ inline std::optional<Opening> replayOpening (std::span<const float> mono48k,
         const auto held = static_cast<float> (std::clamp (replay.heldDetectorDb(), -150.0, 0.0));
         if (! trace.push ({ &held, 1 })) return {};
     }
+    std::vector<float> fresh;
+    for(float a:mono48k) fresh.push_back(std::clamp(20.f*std::log10(std::max(1e-8f,std::abs(a))),-150.f,0.f));
+    for(auto list:{wanted,bed})for(auto m:list)
+        if(!isolated(trace.view(),fresh,m.first,m.end))return {};
     return markedOpening (trace.view(), wanted, bed);
 }
 } // namespace gate1

@@ -46,6 +46,7 @@ if(GATE1_BUILD_PLUGIN)
         plugin/FactoryPresetsTest.cpp
         plugin/ScreensTest.cpp
         plugin/EditorTest.cpp
+        plugin/MarkedOpeningTest.cpp
         plugin/ParametersTest.cpp
         plugin/SidechainTest.cpp
         plugin/StateTest.cpp
