@@ -50,6 +50,7 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     open (bodyComponent, footerComponent);
     addAndMakeVisible(marksButton);marksButton.setBounds(8,45,130,28);
     addChildComponent(panel);panel.setBounds(10,75,620,240);
+    staple::setHelp (marksButton, "Mark the quietest wanted event and separate background to preview an opening threshold.", "Mark opening");
     marksButton.onClick=[this]{panel.setVisible(true);panel.toFront(false);};
 }
 

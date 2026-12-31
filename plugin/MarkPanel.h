@@ -3,6 +3,7 @@
 #include "gate1/OpeningReplay.h"
 #include "Marks.h"
 #include "plugkit/ui/ValueText.h"
+#include "plugkit/ui/staple/Help.h"
 #include "plugkit/ui/staple/LookAndFeel.h"
 #include "plugkit/ui/staple/Tokens.h"
 namespace gate1 {
@@ -50,10 +51,17 @@ struct MarkPanel final:juce::Component,private juce::Timer{
  }
  MarkPanel(PluginProcessor& processor):p(processor),obs(p.observation){
   for(auto*b:{&arm,&cancel,&show})addAndMakeVisible(*b);
+  staple::setHelp (arm, "Capture six continuous seconds. Mark both intervals on the same frozen waveform.", "Capture 6 s");
+  staple::setHelp (cancel, "Discard the capture and preview. Gate settings stay unchanged.", "Cancel");
+  staple::setHelp (show, "Preview only. Nothing is applied. If the marks are unclear, recapture with clearer separation.", "Preview opening");
   addAndMakeVisible(status);
   int j=0;for(auto& e:fields){addAndMakeVisible(e);e.setInputRestrictions(4,"0123456789");
    e.setTitle(juce::String(j<2?"Wanted":"Background")+(j%2?" end ms":" start ms"));++j;
    e.onTextChange=[this]{result.reset();if(!frozen.empty())message("Marks changed. Preview again.");};}
+  staple::setHelp (fields[0], "Enter the start of the quietest event you want to open the gate, in ms.");
+  staple::setHelp (fields[1], "End the wanted interval at least 20 ms after its start, within the capture.");
+  staple::setHelp (fields[2], "Start a separate background-only interval in ms, clear of wanted sounds and their tails.");
+  staple::setHelp (fields[3], "End the background interval after at least 20 ms, without overlapping the wanted interval.");
   arm.onClick=[this]{
    clear("Capturing one continuous 6 s passage…");
    for(auto&e:fields)e.clear();
