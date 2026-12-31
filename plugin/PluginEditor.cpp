@@ -45,9 +45,13 @@ Footer::Footer (PluginProcessor& p)
 }
 
 PluginEditor::PluginEditor (PluginProcessor& p)
-    : EditorShell (p, p.session(), { "gate1", parameters::globalBypassId }), bodyComponent (p), footerComponent (p)
+    : EditorShell (p, p.session(), { "gate1", parameters::globalBypassId }), panel(p), bodyComponent (p), footerComponent (p)
 {
     open (bodyComponent, footerComponent);
+    addAndMakeVisible(marksButton);marksButton.setBounds(8,45,130,28);
+    addChildComponent(panel);panel.setBounds(10,75,620,240);
+    staple::setHelp (marksButton, "Mark the quietest wanted event and separate background to preview an opening threshold.", "Mark opening");
+    marksButton.onClick=[this]{panel.setVisible(true);panel.toFront(false);};
 }
 
 } // namespace gate1

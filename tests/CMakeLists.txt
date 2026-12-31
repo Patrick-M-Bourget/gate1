@@ -12,6 +12,7 @@ include(Catch)
 add_executable(gate1_engine_tests
     engine/GateTest.cpp
     engine/LevelTapTest.cpp
+    engine/OpeningReplayTest.cpp
     engine/OutputGainTest.cpp
     engine/RealtimeSafetyTest.cpp
     engine/SoundnessTest.cpp
@@ -45,6 +46,7 @@ if(GATE1_BUILD_PLUGIN)
         plugin/FactoryPresetsTest.cpp
         plugin/ScreensTest.cpp
         plugin/EditorTest.cpp
+        plugin/MarkedOpeningTest.cpp
         plugin/ParametersTest.cpp
         plugin/SidechainTest.cpp
         plugin/StateTest.cpp

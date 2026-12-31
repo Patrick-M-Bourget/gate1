@@ -59,6 +59,9 @@ public:
 
     // The settings for the next block onward. Audio thread; allocates nothing.
     void setSettings (const Settings& settings);
+    // Same thread only, after processing a nonempty block on a private replay.
+    double heldDetectorDb() const noexcept { return gate.heldDetectorDb(); }
+
     void clearAuditionFade() noexcept { listenShare.reset (0.0); }
     const Settings& settings() const { return current; }
 

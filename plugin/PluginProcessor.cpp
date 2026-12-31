@@ -92,13 +92,13 @@ PluginProcessor::PluginProcessor (juce::File userSettingsFile, juce::File preset
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       parameters (*this, nullptr, "gate1", parameters::createLayout()),
       sessionState (*this, parameters, sessionConfig (std::move (userSettingsFile), std::move (presetFolder)))
-{
-}
+{ addListener(&observation); }
 
-PluginProcessor::~PluginProcessor() = default;
+PluginProcessor::~PluginProcessor(){ removeListener(&observation); }
 
 void PluginProcessor::prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock)
 {
+    observation.invalidate();
     engine.prepare (sampleRate, maximumExpectedSamplesPerBlock, getMainBusNumOutputChannels());
     publishedSincePrepare = false;
     preparedSampleRate = sampleRate;
@@ -158,6 +158,7 @@ void PluginProcessor::play (juce::AudioBuffer<float>& buffer, bool hostBypassed)
     auto main = getBusBuffer (buffer, false, 0);
     const auto sidechainBuffer = getBusBuffer (buffer, true, 1);
     const ConstAudioBlock sidechain { sidechainBuffer.getArrayOfReadPointers(), sidechainBuffer.getNumChannels(), sidechainBuffer.getNumSamples() };
+    observation.push(main.getReadPointer(0),main.getNumSamples(),preparedSampleRate==48000 && main.getNumChannels()==1 && !isNonRealtime() && Observation::supported(settings));
     engine.process ({ main.getArrayOfWritePointers(), main.getNumChannels(), main.getNumSamples() },
                     sidechain.numChannels > 0 ? &sidechain : nullptr);
 }
@@ -176,6 +177,7 @@ void PluginProcessor::getStateInformation (juce::MemoryBlock& destData)
 
 void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
+    observation.invalidate();
     const auto xml = getXmlFromBinary (data, sizeInBytes);
     if (xml == nullptr || ! xml->hasTagName (parameters.state.getType()))
         return;

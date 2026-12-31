@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Parameters.h"
+#include "Observation.h"
 #include "gate1/Engine.h"
 #include "plugkit/ui/ClipLights.h"
 #include "plugkit/ui/GateControls.h"
@@ -27,6 +28,7 @@ class PluginProcessor : public juce::AudioProcessor,
                         public plugkit::ui::LevelHistorySource<LevelRecord>
 {
 public:
+    Observation observation;
     // As it ships: the per-user settings in UserSettings::defaultFile ("gate1"), and User Presets in
     // Documents/gate1/Presets.
     PluginProcessor();
@@ -35,7 +37,7 @@ public:
     ~PluginProcessor() override;
 
     void prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock) override;
-    void releaseResources() override {}
+    void releaseResources() override {observation.invalidate();}
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override;
     using AudioProcessor::processBlock;
@@ -87,7 +89,7 @@ public:
 
     // Key Listen: plays what the Gate hears in place of the output. The editor holds it; it is no host parameter, so
     // it is in no session, Preset or A/B side, and a reloaded session never starts with it on. Any thread.
-    void setKeyListen (bool on) { heldKeyListen.store (on, std::memory_order_relaxed); }
+    void setKeyListen (bool on) { if(heldKeyListen.exchange(on)!=on)observation.invalidate(); }
     bool keyListen() const { return heldKeyListen.load (std::memory_order_relaxed); }
 
     // The Output Meter's source (plugkit::ui::OutputLevelSource), on the message thread: the main bus's channels.
