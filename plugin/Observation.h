@@ -10,7 +10,15 @@ struct Observation final : juce::AudioProcessorListener {
  std::atomic<unsigned> epoch{1},request{0},sealed{0};
  unsigned active=0; int used=0,after=0; float peak=0,later=0;
  void invalidate(){++epoch;}
- void audioProcessorParameterChanged(juce::AudioProcessor*,int,float) override{invalidate();}
+ int thresholdIndex = -1;
+ std::atomic<unsigned> thresholdWrites { 0 };
+ void audioProcessorParameterChanged (juce::AudioProcessor*, int index, float) override
+ {
+     if (index == thresholdIndex) ++thresholdWrites;
+     invalidate();
+ }
+ void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int) override { invalidate(); }
+ void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int) override { invalidate(); }
  void audioProcessorChanged(juce::AudioProcessor*,const ChangeDetails& d) override {if(d.programChanged||d.parameterInfoChanged||d.latencyChanged)invalidate();}
  static bool supported(const Settings&s){
   return s.style==plugkit::dynamics::GateStyle::Clean && s.gateMode==plugkit::dynamics::GateMode::Gate &&

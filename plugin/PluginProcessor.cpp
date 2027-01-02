@@ -92,7 +92,10 @@ PluginProcessor::PluginProcessor (juce::File userSettingsFile, juce::File preset
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       parameters (*this, nullptr, "gate1", parameters::createLayout()),
       sessionState (*this, parameters, sessionConfig (std::move (userSettingsFile), std::move (presetFolder)))
-{ addListener(&observation); }
+{
+    observation.thresholdIndex = parameters.getParameter (parameters::thresholdId)->getParameterIndex();
+    addListener (&observation);
+}
 
 PluginProcessor::~PluginProcessor(){ removeListener(&observation); }
 
