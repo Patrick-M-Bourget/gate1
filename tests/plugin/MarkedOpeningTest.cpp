@@ -4,6 +4,36 @@
 #include <iostream>
 #include <cstring>
 using namespace gate1;
+namespace
+{
+struct ThresholdProbe final : juce::AudioProcessorListener
+{
+    PluginProcessor& processor;
+    int starts = 0, writes = 0, ends = 0;
+    bool onlyThreshold = true;
+    std::function<void()> onBegin, onValue, onEnd;
+
+    explicit ThresholdProbe (PluginProcessor& owner) : processor (owner) { processor.addListener (this); }
+    ~ThresholdProbe() override { processor.removeListener (this); }
+    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override {}
+    void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int index) override
+    {
+        onlyThreshold &= index == processor.observation.thresholdIndex;
+        if (++starts == 1 && onBegin) onBegin();
+    }
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int index, float) override
+    {
+        onlyThreshold &= index == processor.observation.thresholdIndex;
+        if (++writes == 1 && onValue) onValue();
+    }
+    void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int index) override
+    {
+        onlyThreshold &= index == processor.observation.thresholdIndex;
+        if (++ends == 1 && onEnd) onEnd();
+    }
+};
+}
+
 TEST_CASE("Gate1 opening operator controls from createEditor","[mark134]"){
  juce::ScopedJuceInitialiser_GUI init;
  REQUIRE(juce::MessageManager::getInstance()->isThisTheMessageThread());
@@ -49,6 +79,113 @@ TEST_CASE("Gate1 opening operator controls from createEditor","[mark134]"){
   }
   if(compare)CHECK(same);a.refresh();
  };
+ SECTION ("Apply changes only Threshold in the selected slot")
+ {
+     auto& session = p.session();
+     session.selectCompareSide (plugkit::ui::CompareSide::B);
+     set (p, "gate_hysteresis", 8);
+     set (p, "gate_hold", 70);
+     const auto prior = p.heldSettings();
+     auto& history = session.editHistory();
+     const int depth = history.undoSteps();
+     click (e->marksButton);
+     click (a.arm);
+     feed ("good");
+     marks (250, 350, 750, 990);
+     REQUIRE (a.result);
+     REQUIRE (a.apply.isEnabled());
+     CHECK (a.apply.getTitle() == "Apply Threshold");
+     CHECK (a.status.getText().contains ("quieter"));
+     CHECK (p.heldSettings() == prior);
+     auto target = prior;
+     target.thresholdDb = -42.5;
+     {
+         ThresholdProbe probe (p);
+         click (a.apply);
+         REQUIRE (p.heldSettings() == target);
+         CHECK_FALSE (a.apply.isEnabled());
+         click (a.apply);
+         CHECK (history.undoSteps() == depth + 1);
+         const auto applied = save();
+         host::TemporaryProcessor restored;
+         restored.setStateInformation (applied.getData(), static_cast<int> (applied.getSize()));
+         CHECK (restored.heldSettings() == target);
+         CHECK_FALSE (restored.session().editHistory().canUndo());
+         owner.reset();
+         owner.reset (p.createEditor());
+         history.undo();
+         CHECK (p.heldSettings() == prior);
+         CHECK (history.undoSteps() == depth);
+         history.redo();
+         CHECK (p.heldSettings() == target);
+         CHECK (probe.starts == 3);
+         CHECK (probe.writes == 3);
+         CHECK (probe.ends == 3);
+         CHECK (probe.onlyThreshold);
+     }
+     session.selectCompareSide (plugkit::ui::CompareSide::A);
+     CHECK (p.heldSettings() == settings);
+     session.selectCompareSide (plugkit::ui::CompareSide::B);
+     CHECK (p.heldSettings() == target);
+ }
+ SECTION ("Host owns Threshold on reentry including a same-value gesture end")
+ {
+     for (int phase : { 0, 1, 2, 3 })
+     {
+         INFO ("phase " << phase);
+         set (p, "gate_threshold", -40);
+         click (e->marksButton);
+         click (a.arm);
+         feed ("good");
+         marks (250, 350, 750, 990);
+         REQUIRE (a.result);
+         ThresholdProbe probe (p);
+         const auto automate = [&] { set (p, "gate_threshold", -30); };
+         if (phase == 0) probe.onBegin = automate;
+         if (phase == 1) probe.onValue = automate;
+         if (phase == 2) probe.onEnd = automate;
+         if (phase == 3) probe.onEnd = [&] {
+             auto& t = *p.parameterState().getParameter ("gate_threshold");
+             t.setValueNotifyingHost (t.getValue());
+         };
+         click (a.apply);
+         CHECK (probe.starts == 1);
+         CHECK (probe.ends == 1);
+         CHECK (probe.writes == (phase == 0 ? 1 : 2));
+         CHECK (p.session().editHistory().undoSteps() == undo);
+         p.session().editHistory().undo();
+         CHECK (p.heldSettings().thresholdDb == (phase == 3 ? -42.5 : -30.0));
+     }
+ }
+ SECTION ("Stale or changed marks cannot dispatch even before the timer")
+ {
+     click (e->marksButton);
+     for (int event : { 0, 1, 2, 3, 4, 5 })
+     {
+         INFO ("event " << event);
+         click (a.arm);
+         feed ("good");
+         marks (250, 350, 750, 990);
+         REQUIRE (a.result);
+         auto& t = *p.parameterState().getParameter ("gate_threshold");
+         if (event == 0) a.fields[0].setText ("275", false);
+         if (event == 1) t.setValueNotifyingHost (t.getValue());
+         if (event == 2) p.setKeyListen (true);
+         if (event == 3) t.beginChangeGesture();
+         if (event == 4) click (a.arm);
+         if (event == 5) p.setNonRealtime (true);
+         ThresholdProbe probe (p);
+         click (a.apply);
+         CHECK (probe.starts == 0);
+         CHECK (probe.writes == 0);
+         if (event == 2) p.setKeyListen (false);
+         if (event == 3) t.endChangeGesture();
+         if (event == 5) p.setNonRealtime (false);
+         unchanged();
+     }
+ }
+ SECTION ("Capture, preview and recapture preserve live settings")
+ {
  click(e->marksButton); REQUIRE(a.isVisible());click(a.arm); REQUIRE(a.token!=0);
  feed("good",500,true);click(a.cancel);CHECK_FALSE(a.token);CHECK(a.frozen.empty());unchanged();
  click(e->marksButton);click(a.arm);feed("good",1125,true);REQUIRE(a.frozen.size()==288000);
@@ -59,7 +196,7 @@ TEST_CASE("Gate1 opening operator controls from createEditor","[mark134]"){
  marks(250,350,750,990);REQUIRE(a.result);CHECK(std::abs(a.result->thresholdDb+42.5)<.001);
  unchanged();feed("louder",1,true);CHECK_FALSE(a.result);CHECK_FALSE(a.token);
  for(auto kind:{"tail","steady","near","quiet","clip"}){
-  INFO(kind);click(a.arm);feed(kind);marks(250,350,750,990);CHECK_FALSE(a.result);unchanged();
+  INFO(kind);click(a.arm);feed(kind);marks(250,350,750,990);CHECK_FALSE(a.result);CHECK_FALSE(a.apply.isEnabled());click(a.apply);unchanged();
  }
  click(a.arm);feed("good");marks(250,350,750,990);REQUIRE(a.result);
  set(p,"input_gain",2);set(p,"input_gain",0);a.refresh();CHECK_FALSE(a.result);
@@ -75,4 +212,5 @@ TEST_CASE("Gate1 opening operator controls from createEditor","[mark134]"){
  p.session().selectCompareSide(plugkit::ui::CompareSide::A);
  a.refresh();CHECK_FALSE(a.result);
  owner.reset();CHECK(p.observation.request.load()==0);
+ }
 }

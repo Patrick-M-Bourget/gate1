@@ -18,7 +18,7 @@ juce::String styleItem (int index)
 plugkit::ui::OutputPopover::Options outputPopoverOptions()
 {
     plugkit::ui::OutputPopover::Options options;
-    options.autoGainTooltip = "Auto Gain: brings the output back to the input's loudness, so you hear the gating without a level change";
+    options.autoGainHelp = "Brings the output back to the input's loudness, so you hear the gating without a level change";
     return options;
 }
 

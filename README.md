@@ -6,6 +6,8 @@ An audio effect plugin (VST3, AU, AAX, CLAP and Standalone) built on [plugkit](h
 
 In the footer, choose **Drums** to keep the leading edge of a hit without adding latency. Try **Bass** if low notes flutter, **Vocal** to bridge short gaps, **Guitar** for pick attacks or **Clean** for a smoother opening. **Classic** is the original response and the default. Switching Style keeps the knob settings. Duck remembers the selection and disables it until Gate returns.
 
+**Mark opening** works on mono 48 kHz with Clean Gate, internal key, unity input, centred pan and no key filters, lookahead, Key Listen or bypass. Capture six seconds and mark the quietest wanted event and a separate background interval on that recording. Preview first. If the marks overlap, include a tail or lack separation, recapture. Later quieter events may be missed. **Apply Threshold** sets Gate Threshold in one undoable edit. Close follows Threshold minus Hysteresis. Hysteresis, Depth and timing stay fixed. A preview never writes settings.
+
 [Style measurements, presets and reproduction](tools/gate-lab/STYLES.md) · [Drums screenshot](screenshots/improve/transient-opening/drums.png)
 
 ## Layout

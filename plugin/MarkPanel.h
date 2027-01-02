@@ -2,6 +2,8 @@
 #include "PluginProcessor.h"
 #include "gate1/OpeningReplay.h"
 #include "Marks.h"
+#include "OpeningEdit.h"
+#include <array>
 #include "plugkit/ui/ValueText.h"
 #include "plugkit/ui/staple/Help.h"
 #include "plugkit/ui/staple/LookAndFeel.h"
@@ -9,12 +11,39 @@
 namespace gate1 {
 struct MarkPanel final:juce::Component,private juce::Timer{
  PluginProcessor& p; Observation& obs; unsigned token=0; int side=0;
- juce::TextButton arm{"Capture 6 s"},cancel{"Cancel"},show{"Preview opening"};
+ juce::TextButton arm{"Capture 6 s"},cancel{"Cancel"},show{"Preview opening"},apply{"Apply Threshold"};
  juce::TextEditor fields[4];juce::Label status;
  std::vector<float> frozen;std::optional<Opening> result;
+ std::array<juce::String, 4> reviewedMarks;
+ void discard() { result.reset(); apply.setEnabled (false); }
+ void commit()
+ {
+     if (! juce::MessageManager::existsAndIsCurrentThread() || ! result) return;
+     auto& history = p.session().editHistory();
+     if (! current() || history.isEditing() || frozen.size() != Observation::N)
+         return clear ("Expired. Recapture and preview again.");
+     for (size_t i = 0; i < reviewedMarks.size(); ++i)
+         if (fields[i].getText() != reviewedMarks[i])
+         {
+             discard();
+             return message ("Marks changed. Preview again.");
+         }
+     auto& threshold = *p.parameterState().getParameter (parameters::thresholdId);
+     const auto before = threshold.getValue();
+     const auto after = threshold.convertTo0to1 (static_cast<float> (result->thresholdDb));
+     if (juce::exactlyEqual (before, after))
+         return clear ("Threshold already set. No changes.");
+     const OpeningEdit edit { p, threshold, before, after, token, side };
+     discard();
+     juce::Component::SafePointer<MarkPanel> panel (this);
+     const bool applied = history.performGuarded (edit);
+     if (panel != nullptr)
+         panel->clear (applied ? "Threshold applied. Undo restores it. Later quieter events may be missed."
+                               : "Edit interrupted. Check automation and recapture.");
+ }
  bool current() const{return token&&obs.epoch.load()==token&&p.session().compareRevision()==side;}
  void message(juce::String s){status.setText(s,juce::dontSendNotification);}
- void clear(juce::String s){obs.request=0;obs.invalidate();token=0;result.reset();frozen.clear();message(s);repaint();}
+ void clear(juce::String s){obs.request=0;obs.invalidate();token=0;discard();frozen.clear();message(s);repaint();}
  void refresh(){
   if(!token)return;
   if(!current()){clear("Expired. Check level and routing, then recapture.");return;}
@@ -26,7 +55,7 @@ struct MarkPanel final:juce::Component,private juce::Timer{
  }
  void timerCallback() override{refresh();}
  void review(){
-  refresh();result.reset();
+  refresh();discard();
   if(!current()||frozen.empty()){message("Capture 6 s before marking.");return;}
   int t[4];for(int i=0;i<4;i++){
    auto v=fields[i].getText();
@@ -44,26 +73,32 @@ struct MarkPanel final:juce::Component,private juce::Timer{
   if(!current()){clear("Expired. Recapture.");return;}
   if(!decision){message("Recapture isolated wanted and background away from tails or overlap.");return;}
   result=decision;
+  for (size_t i = 0; i < reviewedMarks.size(); ++i) reviewedMarks[i] = fields[i].getText();
+  apply.setEnabled (true);
   using plugkit::ui::valueText::signedDb;
   message("Opening only " + signedDb (result->thresholdDb, { .decimals = 2 })
           + " | separation " + signedDb (result->separationDb, { .decimals = 2, .plus = false })
-          + ". No changes.");
+          + ". Later quieter events may be missed. Close follows Threshold. Hysteresis and timing stay fixed.");
  }
  MarkPanel(PluginProcessor& processor):p(processor),obs(p.observation){
-  for(auto*b:{&arm,&cancel,&show})addAndMakeVisible(*b);
+  for(auto*b:{&arm,&cancel,&show,&apply})addAndMakeVisible(*b);
   staple::setHelp (arm, "Capture six continuous seconds. Mark both intervals on the same frozen waveform.", "Capture 6 s");
   staple::setHelp (cancel, "Discard the capture and preview. Gate settings stay unchanged.", "Cancel");
   staple::setHelp (show, "Preview only. Nothing is applied. If the marks are unclear, recapture with clearer separation.", "Preview opening");
+  staple::setHelp (apply, "Set Gate Threshold only. Close follows Threshold. Undo restores the previous setting. Later quieter events may be missed.", "Apply Threshold");
+  apply.setTitle ("Apply Threshold");
+  apply.setEnabled (false);
+  apply.onClick = [this] { commit(); };
   addAndMakeVisible(status);
   int j=0;for(auto& e:fields){addAndMakeVisible(e);e.setInputRestrictions(4,"0123456789");
    e.setTitle(juce::String(j<2?"Wanted":"Background")+(j%2?" end ms":" start ms"));++j;
-   e.onTextChange=[this]{result.reset();if(!frozen.empty())message("Marks changed. Preview again.");};}
+   e.onTextChange=[this]{discard();if(!frozen.empty())message("Marks changed. Preview again.");};}
   staple::setHelp (fields[0], "Enter the start of the quietest event you want to open the gate, in ms.");
   staple::setHelp (fields[1], "End the wanted interval at least 20 ms after its start, within the capture.");
   staple::setHelp (fields[2], "Start a separate background-only interval in ms, clear of wanted sounds and their tails.");
   staple::setHelp (fields[3], "End the background interval after at least 20 ms, without overlapping the wanted interval.");
   arm.onClick=[this]{
-   clear("Capturing one continuous 6 s passage…");
+   clear("Capturing one continuous 6 s passage...");
    for(auto&e:fields)e.clear();
    if(p.getSampleRate()!=48000||p.getMainBusNumInputChannels()!=1||!Observation::supported(p.heldSettings())||p.isNonRealtime()){
     message("Requires mono 48 kHz, Clean Gate, internal unity key, filters, bypass and lookahead off.");return;}
@@ -75,7 +110,7 @@ struct MarkPanel final:juce::Component,private juce::Timer{
  }
  ~MarkPanel()override{stopTimer();obs.request=0;obs.invalidate();}
  void resized()override{
-  arm.setBounds(10,8,118,28);show.setBounds(140,8,155,28);cancel.setBounds(312,8,85,28);
+  arm.setBounds(10,8,118,28);show.setBounds(140,8,155,28);apply.setBounds(307,8,163,28);cancel.setBounds(482,8,105,28);
   for(int i=0;i<4;i++)fields[i].setBounds(12+i*115,155,103,26);
   status.setBounds(6,185,getWidth()-12,53);
  }
